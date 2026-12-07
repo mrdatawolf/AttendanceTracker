@@ -28,7 +28,7 @@ function Calendar({
         dropdown_root: "relative inline-flex items-center [&>span]:hidden",
         dropdown: cn(
           "h-7 rounded-md border border-input bg-background px-2 text-sm font-medium",
-          "appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-ring",
+          "appearance-none cursor-pointer focus:outline-hidden focus:ring-1 focus:ring-ring",
           "hover:bg-accent hover:text-accent-foreground"
         ),
         nav: "space-x-1 flex items-center",
@@ -45,7 +45,7 @@ function Calendar({
         weekday:
           "text-muted-foreground rounded-md w-9 font-normal text-[0.8rem]",
         week: "flex w-full mt-2",
-        day: "h-9 w-9 text-center text-sm p-0 relative [&:has([aria-selected])]:bg-accent first:[&:has([aria-selected])]:rounded-l-md last:[&:has([aria-selected])]:rounded-r-md focus-within:relative focus-within:z-20",
+        day: "h-9 w-9 text-center text-sm p-0 relative has-aria-[selected]:bg-accent first:has-aria-[selected]:rounded-l-md last:has-aria-[selected]:rounded-r-md focus-within:relative focus-within:z-20",
         day_button: cn(
           buttonVariants({ variant: "ghost" }),
           "h-9 w-9 p-0 font-normal aria-selected:opacity-100"

@@ -102,7 +102,7 @@ export function HelpArea({
       >
         {/* Header */}
         <div className="flex items-center gap-2 p-3 border-b border-blue-100 dark:border-blue-900 bg-blue-50 dark:bg-blue-950 rounded-t-md">
-          <Info className="h-4 w-4 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+          <Info className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
           <h3 className="font-semibold text-sm text-blue-700 dark:text-blue-300">
             {helpContent.title}
           </h3>

@@ -68,7 +68,7 @@ export function Navbar() {
         <div className="flex h-10 items-center justify-between">
           <div className="flex items-center gap-3">
             <Link href="/" className="flex items-center gap-2">
-              <span className="flex h-8 w-10 items-center justify-center rounded-md border border-gray-300 bg-gray-200 p-1 shadow-sm">
+              <span className="flex h-8 w-10 items-center justify-center rounded-md border border-gray-300 bg-gray-200 p-1 shadow-xs">
                 <span className="relative h-6 w-8">
                   <Image
                     src={logoSrc}

@@ -26,7 +26,7 @@ function FloatingLoginInput({ id, label, value, className, ...props }: FloatingL
         value={value}
         placeholder=" "
         className={cn(
-          "login-floating-input peer h-12 bg-background px-3 py-0 text-base placeholder-transparent shadow-sm shadow-black/10",
+          "login-floating-input peer h-12 bg-background px-3 py-0 text-base placeholder-transparent shadow-xs shadow-black/10",
           className
         )}
         {...props}
@@ -90,7 +90,7 @@ function LoginForm() {
       <Card className="w-full max-w-4xl shadow-md shadow-slate-700/10">
         <div className="grid gap-8 p-6 md:grid-cols-[0.95fr_1.05fr] md:p-8">
           <CardHeader className="items-center justify-center p-0 md:items-start">
-            <div className="flex h-28 w-44 items-center justify-center rounded-lg border border-gray-300 bg-gray-200 p-4 shadow-sm md:h-40 md:w-64 md:p-6">
+            <div className="flex h-28 w-44 items-center justify-center rounded-lg border border-gray-300 bg-gray-200 p-4 shadow-xs md:h-40 md:w-64 md:p-6">
               <div className="relative h-full w-full">
                 <Image
                   src={logoSrc}
@@ -147,7 +147,7 @@ function LoginForm() {
 
               <Button
                 type="submit"
-                className="h-10 w-full bg-blue-600 text-white shadow-sm shadow-black/20 hover:bg-blue-700 hover:shadow-md"
+                className="h-10 w-full bg-blue-600 text-white shadow-xs shadow-black/20 hover:bg-blue-700 hover:shadow-md"
                 disabled={isLoading}
               >
                 {isLoading ? 'Signing in...' : 'Sign In'}

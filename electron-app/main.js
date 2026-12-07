@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, Notification, sess
 const { spawn } = require('child_process');
 const path = require('path');
 const config = require('./config');
-const Store = require('electron-store');
+const Store = require('electron-store').default; // v9+ is ESM-only; Electron 45 (Node 24) supports require(esm)
 const zlib = require('zlib');
 const fs = require('fs');
 

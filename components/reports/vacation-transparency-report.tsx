@@ -172,7 +172,7 @@ export function VacationTransparencyReport({ data, loading }: VacationTransparen
                             <PopoverTrigger asChild>
                               <button
                                 type="button"
-                                className="flex-shrink-0 mt-0.5 text-muted-foreground hover:text-foreground"
+                                className="shrink-0 mt-0.5 text-muted-foreground hover:text-foreground"
                                 aria-label={`What does "${BASIS_LABEL[row.basis]}" mean?`}
                               >
                                 <Info className="h-4 w-4" />

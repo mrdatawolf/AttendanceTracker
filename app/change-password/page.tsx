@@ -30,7 +30,7 @@ function FloatingInput({ id, label, value, type = 'text', onChange, disabled, au
         autoFocus={autoFocus}
         disabled={disabled}
         onChange={e => onChange(e.target.value)}
-        className="login-floating-input peer h-12 bg-background px-3 py-0 text-base placeholder-transparent shadow-sm shadow-black/10"
+        className="login-floating-input peer h-12 bg-background px-3 py-0 text-base placeholder-transparent shadow-xs shadow-black/10"
       />
       <label
         htmlFor={id}
@@ -155,7 +155,7 @@ export default function ChangePasswordPage() {
 
             <Button
               type="submit"
-              className="h-10 w-full bg-blue-600 text-white shadow-sm shadow-black/20 hover:bg-blue-700 hover:shadow-md"
+              className="h-10 w-full bg-blue-600 text-white shadow-xs shadow-black/20 hover:bg-blue-700 hover:shadow-md"
               disabled={isSubmitting}
             >
               {isSubmitting ? 'Saving...' : 'Set New Password'}

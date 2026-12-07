@@ -183,7 +183,7 @@ export function EmployeeLinkSettings() {
         <div className="flex items-center gap-3 p-3 rounded-md bg-muted/50">
           {linkedEmployee ? (
             <>
-              <Check className="h-5 w-5 text-green-600 flex-shrink-0" />
+              <Check className="h-5 w-5 text-green-600 shrink-0" />
               <div>
                 <p className="text-sm font-medium">
                   Linked to: {linkedEmployee.first_name} {linkedEmployee.last_name}
@@ -196,7 +196,7 @@ export function EmployeeLinkSettings() {
             </>
           ) : (
             <>
-              <Unlink className="h-5 w-5 text-amber-600 flex-shrink-0" />
+              <Unlink className="h-5 w-5 text-amber-600 shrink-0" />
               <p className="text-sm text-muted-foreground">
                 Not linked to any employee profile
               </p>
@@ -297,13 +297,13 @@ export function EmployeeLinkSettings() {
         {/* Messages */}
         {error && (
           <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 p-3 rounded-md">
-            <AlertCircle className="h-4 w-4 flex-shrink-0" />
+            <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
         {success && (
           <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 p-3 rounded-md">
-            <Check className="h-4 w-4 flex-shrink-0" />
+            <Check className="h-4 w-4 shrink-0" />
             <span>{success}</span>
           </div>
         )}
