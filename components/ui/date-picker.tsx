@@ -43,7 +43,7 @@ export function DatePicker({ date, setDate, invalid, className }: DatePickerProp
           mode="single"
           selected={date}
           onSelect={setDate}
-          initialFocus
+          autoFocus
           captionLayout="dropdown"
           startMonth={new Date(currentYear - 5, 0)}
           endMonth={new Date(currentYear + 5, 11)}

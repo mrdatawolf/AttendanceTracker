@@ -13,7 +13,7 @@ const https = require('https');
 const { execSync } = require('child_process');
 
 // Configuration
-const NODE_VERSION = '20.11.0'; // LTS version
+const NODE_VERSION = '26.14.0'; // LTS (Lithium)
 const NODE_ARCH = 'win-x64';
 const NODE_FILENAME = `node-v${NODE_VERSION}-${NODE_ARCH}`;
 const NODE_URL = `https://nodejs.org/dist/v${NODE_VERSION}/${NODE_FILENAME}.zip`;
