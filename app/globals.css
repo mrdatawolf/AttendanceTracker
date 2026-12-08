@@ -87,6 +87,27 @@
   }
 }
 
+/*
+  Tailwind v4's space-y-* spaces children with margin-bottom instead of v3's
+  margin-top, and inline elements ignore vertical margins. Inline labels stacked
+  above a field therefore lost their gap. Render them as a block occupying the
+  same 24px line they did in v3. Unlayered so it outranks the Label component's
+  `leading-none`; labels that set their own display are left alone.
+*/
+:where([class*='space-y-']) > label:not([class*='flex'], [class*='grid'], [class*='block']) {
+  display: block;
+  line-height: 1.5rem;
+}
+
+/*
+  Radix Select renders a hidden, absolutely positioned native <select> after its
+  trigger. Under v4's margin-bottom spacing the trigger is no longer the last
+  child and picks up a stray gap; treat it as last, as v3 effectively did.
+*/
+:where([class*='space-y-']) > :has(+ select[aria-hidden='true']:last-child) {
+  margin-block-end: 0;
+}
+
 @layer base {
   :root {
     /* Default CSS variables - will be overridden by theme system */

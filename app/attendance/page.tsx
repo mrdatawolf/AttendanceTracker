@@ -918,7 +918,7 @@ function AttendanceContent() {
               </div>
             </HelpArea>
 
-            <div className="mt-3 p-2 border rounded-lg bg-muted/50">
+            <div className="p-2 border rounded-lg bg-muted/50">
               <h3 className="font-semibold mb-2 text-sm">Time Code Legend</h3>
               <div className="columns-2 md:columns-3 lg:columns-4 gap-x-6 text-xs">
                 {timeCodes.map(tc => (
