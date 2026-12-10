@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import fs from 'fs';
 import { getUserById, getUserByUsername, type User, type Group, type Role, getGroupById, getUserRole, getActiveApiKeyByHash, touchApiKeyUsage } from '../queries-auth';
-import { db } from '../db-sqlite';
+import { ensureEmployeeAbbreviation } from '../abbreviation-server';
 import { getDatabasePath } from '../data-paths';
 
 const JWT_EXPIRES_IN = '90d';
@@ -171,19 +171,11 @@ async function buildAuthUser(userId: number, authMethod: 'jwt' | 'api_key'): Pro
   const group = await getGroupById(user.group_id);
   const role = await getUserRole(user.id);
 
-  // Look up employee abbreviation from attendance.db if user is linked
-  let employee_abbreviation: string | undefined;
-  if (user.employee_id) {
-    try {
-      const empResult = await db.execute({
-        sql: 'SELECT abbreviation FROM employees WHERE id = ?',
-        args: [user.employee_id],
-      });
-      employee_abbreviation = (empResult.rows[0] as any)?.abbreviation || undefined;
-    } catch {
-      // Non-fatal: attendance DB may not be available
-    }
-  }
+  // Look up employee abbreviation; generates one if the brand auto-generates and it's missing.
+  // This runs on session restore (/api/auth/verify), so long-lived sessions get fixed too.
+  const employee_abbreviation = user.employee_id
+    ? await ensureEmployeeAbbreviation(user.employee_id)
+    : undefined;
 
   return {
     id: user.id,

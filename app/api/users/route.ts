@@ -7,7 +7,7 @@ import {
   type User
 } from '@/lib/queries-auth';
 import { getAuthUser, hashPassword, getClientIP, getUserAgent } from '@/lib/middleware/auth';
-import { logAudit } from '@/lib/queries-auth';
+import { logAudit, ensureManagerGroupPermissions } from '@/lib/queries-auth';
 
 function isMasterUser(authUser: Awaited<ReturnType<typeof getAuthUser>>): boolean {
   return authUser?.group?.is_master === 1;
@@ -141,6 +141,9 @@ export async function POST(request: NextRequest) {
       color_mode: 'system',
       must_change_password: 1,
     });
+
+    // Managers always get full CRUD on the group they belong to
+    await ensureManagerGroupPermissions(newUser.id);
 
     // Log audit entry
     await logAudit({
@@ -289,6 +292,15 @@ export async function PUT(request: NextRequest) {
       sql: `UPDATE users SET ${updates.join(', ')} WHERE id = ?`,
       args,
     });
+
+    // Admin just linked an employee: make sure it has an abbreviation (auto-generate brands)
+    if (body.employee_id !== undefined && body.employee_id !== null) {
+      const { ensureEmployeeAbbreviation } = await import('@/lib/abbreviation-server');
+      await ensureEmployeeAbbreviation(Number(body.employee_id));
+    }
+
+    // Became a manager, joined a group, or was reactivated: grant full CRUD on own group
+    await ensureManagerGroupPermissions(Number(userId));
 
     // Get updated user
     const updatedUser = await getUserById(userId);

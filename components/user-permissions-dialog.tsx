@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
-import { Shield, Plus, Trash2 } from 'lucide-react';
+import { Shield, Plus, Trash2, Lock } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -56,6 +56,8 @@ export function UserPermissionsDialog({
   const { token } = useAuth();
   const [groups, setGroups] = useState<Group[]>([]);
   const [permissions, setPermissions] = useState<UserGroupPermission[]>([]);
+  // Manager's own group: always full CRUD, can't be edited or removed here
+  const [lockedGroupId, setLockedGroupId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [newPermission, setNewPermission] = useState({
@@ -101,6 +103,7 @@ export function UserPermissionsDialog({
       if (response.ok) {
         const data = await response.json();
         setPermissions(data.permissions || []);
+        setLockedGroupId(data.locked_group_id ?? null);
       }
     } catch (error) {
       console.error('Failed to load permissions:', error);
@@ -165,6 +168,9 @@ export function UserPermissionsDialog({
 
       if (response.ok) {
         loadPermissions();
+      } else {
+        const error = await response.json().catch(() => null);
+        alert(error?.error || 'Failed to update permission');
       }
     } catch (error) {
       console.error('Failed to update permission:', error);
@@ -187,6 +193,9 @@ export function UserPermissionsDialog({
 
       if (response.ok) {
         loadPermissions();
+      } else {
+        const error = await response.json().catch(() => null);
+        alert(error?.error || 'Failed to remove permission');
       }
     } catch (error) {
       console.error('Failed to remove permission:', error);
@@ -327,18 +336,31 @@ export function UserPermissionsDialog({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {permissions.map((permission) => (
+                  {permissions.map((permission) => {
+                    const locked = permission.group_id === lockedGroupId;
+                    return (
                     <div
                       key={permission.id}
                       className="border rounded-lg p-4 hover:bg-muted/50 transition-colors"
                     >
                       <div className="flex items-start justify-between mb-3">
                         <div>
-                          <h4 className="font-medium">{getGroupName(permission.group_id)}</h4>
+                          <h4 className="font-medium flex items-center gap-2">
+                            {getGroupName(permission.group_id)}
+                            {locked && (
+                              <Badge variant="secondary" className="gap-1">
+                                <Lock className="h-3 w-3" />
+                                Manager&apos;s own group
+                              </Badge>
+                            )}
+                          </h4>
                           <p className="text-xs text-muted-foreground">
-                            Group ID: {permission.group_id}
+                            {locked
+                              ? 'Managers always have full access to the group they belong to. Change their group or role to edit this.'
+                              : `Group ID: ${permission.group_id}`}
                           </p>
                         </div>
+                        {!locked && (
                         <Button
                           variant="ghost"
                           size="sm"
@@ -347,6 +369,7 @@ export function UserPermissionsDialog({
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-2 gap-3">
@@ -354,6 +377,7 @@ export function UserPermissionsDialog({
                           <Checkbox
                             id={`create-${permission.id}`}
                             checked={permission.can_create === 1}
+                            disabled={locked}
                             onCheckedChange={(checked) =>
                               handleUpdatePermission(permission, 'can_create', checked as boolean)
                             }
@@ -370,6 +394,7 @@ export function UserPermissionsDialog({
                           <Checkbox
                             id={`read-${permission.id}`}
                             checked={permission.can_read === 1}
+                            disabled={locked}
                             onCheckedChange={(checked) =>
                               handleUpdatePermission(permission, 'can_read', checked as boolean)
                             }
@@ -386,6 +411,7 @@ export function UserPermissionsDialog({
                           <Checkbox
                             id={`update-${permission.id}`}
                             checked={permission.can_update === 1}
+                            disabled={locked}
                             onCheckedChange={(checked) =>
                               handleUpdatePermission(permission, 'can_update', checked as boolean)
                             }
@@ -402,6 +428,7 @@ export function UserPermissionsDialog({
                           <Checkbox
                             id={`delete-${permission.id}`}
                             checked={permission.can_delete === 1}
+                            disabled={locked}
                             onCheckedChange={(checked) =>
                               handleUpdatePermission(permission, 'can_delete', checked as boolean)
                             }
@@ -415,7 +442,8 @@ export function UserPermissionsDialog({
                         </div>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -7,7 +7,14 @@ import {
   removeUserGroupPermission,
   isSuperuser,
   logAudit,
+  getUserById,
+  getLockedManagerGroupId,
+  isLockedManagerGroup,
+  ensureManagerGroupPermissions,
 } from '@/lib/queries-auth';
+
+const LOCKED_MESSAGE =
+  "This is the manager's own group. Managers always have full Create/Read/Update/Delete access to the group they belong to. Move them to another group or change their role first.";
 
 /**
  * GET /api/user-group-permissions
@@ -44,10 +51,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'userId is required' }, { status: 400 });
     }
 
+    // Self-heal: make sure a manager's own-group row exists before listing
+    await ensureManagerGroupPermissions(Number(userId));
+
     // Get permissions
     const permissions = await getUserGroupPermissions(Number(userId));
+    const locked_group_id = getLockedManagerGroupId(await getUserById(Number(userId)));
 
-    return NextResponse.json({ permissions });
+    return NextResponse.json({ permissions, locked_group_id });
   } catch (error) {
     console.error('Error fetching user group permissions:', error);
     return NextResponse.json(
@@ -97,6 +108,14 @@ export async function POST(req: NextRequest) {
 
     if (!userId || !groupId) {
       return NextResponse.json({ error: 'userId and groupId are required' }, { status: 400 });
+    }
+
+    // A manager's own group is locked to full CRUD
+    if (
+      await isLockedManagerGroup(Number(userId), Number(groupId)) &&
+      !(can_create && (can_read ?? true) && can_update && can_delete)
+    ) {
+      return NextResponse.json({ error: LOCKED_MESSAGE }, { status: 400 });
     }
 
     // Get old permissions for audit log
@@ -173,6 +192,10 @@ export async function DELETE(req: NextRequest) {
 
     if (!userId || !groupId) {
       return NextResponse.json({ error: 'userId and groupId are required' }, { status: 400 });
+    }
+
+    if (await isLockedManagerGroup(Number(userId), Number(groupId))) {
+      return NextResponse.json({ error: LOCKED_MESSAGE }, { status: 400 });
     }
 
     // Get old permission for audit log

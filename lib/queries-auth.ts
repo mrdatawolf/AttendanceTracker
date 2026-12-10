@@ -467,6 +467,55 @@ export async function removeUserGroupPermission(userId: number, groupId: number)
   });
 }
 
+// ----------------------------------------------------------------------------
+// Manager own-group guarantee
+// A user with the Manager role always has full CRUD on the group they belong
+// to (users.group_id). That permission is locked while they are in the group;
+// once they move to another group the old row becomes ordinary and editable.
+// ----------------------------------------------------------------------------
+
+export const MANAGER_ROLE_ID = 2;
+
+/**
+ * The group a user has locked full CRUD on because they are a Manager in it,
+ * or null if none (not a manager, inactive, or no group).
+ */
+export function getLockedManagerGroupId(
+  user: Pick<User, 'role_id' | 'group_id' | 'is_active'> | null | undefined
+): number | null {
+  if (!user || user.is_active !== 1 || Number(user.role_id) !== MANAGER_ROLE_ID || !user.group_id) return null;
+  return Number(user.group_id);
+}
+
+/** True when (userId, groupId) is a manager's own group, i.e. locked to full CRUD. */
+export async function isLockedManagerGroup(userId: number, groupId: number): Promise<boolean> {
+  return getLockedManagerGroupId(await getUserById(userId)) === Number(groupId);
+}
+
+/**
+ * Make sure a manager has a full-CRUD user_group_permissions row for their own
+ * group. No-op for non-managers. Returns true if a row was created or upgraded.
+ */
+export async function ensureManagerGroupPermissions(userId: number): Promise<boolean> {
+  const groupId = getLockedManagerGroupId(await getUserById(userId));
+  if (groupId === null) return false;
+
+  const existing = await getUserGroupPermission(userId, groupId);
+  if (
+    existing &&
+    existing.can_create === 1 && existing.can_read === 1 &&
+    existing.can_update === 1 && existing.can_delete === 1
+  ) {
+    return false;
+  }
+
+  await setUserGroupPermission(userId, groupId, {
+    can_create: true, can_read: true, can_update: true, can_delete: true,
+  });
+  console.log(`[permissions] Granted manager user ${userId} full CRUD on own group ${groupId}`);
+  return true;
+}
+
 /**
  * Check if user is a superuser
  */
@@ -568,7 +617,14 @@ export async function getUserCreatableGroups(userId: number): Promise<number[]> 
   }
 
   const permissions = await getUserGroupPermissions(userId);
-  return permissions.filter(p => p.can_create === 1).map(p => p.group_id);
+  return withManagerGroup(userId, permissions.filter(p => p.can_create === 1).map(p => p.group_id));
+}
+
+/** Add the user's locked manager group (if any) to a list of group IDs. */
+async function withManagerGroup(userId: number, groupIds: number[]): Promise<number[]> {
+  const locked = getLockedManagerGroupId(await getUserById(userId));
+  if (locked !== null && !groupIds.includes(locked)) groupIds.push(locked);
+  return groupIds;
 }
 
 // ============================================================================
@@ -588,7 +644,7 @@ export async function getExplicitReadableGroupIds(userId: number): Promise<numbe
   }
 
   const permissions = await getUserGroupPermissions(userId);
-  return permissions.filter(p => p.can_read === 1).map(p => p.group_id);
+  return withManagerGroup(userId, permissions.filter(p => p.can_read === 1).map(p => p.group_id));
 }
 
 /**
@@ -597,6 +653,7 @@ export async function getExplicitReadableGroupIds(userId: number): Promise<numbe
  */
 export async function canUserExplicitlyReadGroup(userId: number, groupId: number): Promise<boolean> {
   if (await isSuperuser(userId)) return true;
+  if (await isLockedManagerGroup(userId, groupId)) return true;
 
   const permission = await getUserGroupPermission(userId, groupId);
   return permission?.can_read === 1;
@@ -608,6 +665,7 @@ export async function canUserExplicitlyReadGroup(userId: number, groupId: number
  */
 export async function canUserExplicitlyUpdateGroup(userId: number, groupId: number): Promise<boolean> {
   if (await isSuperuser(userId)) return true;
+  if (await isLockedManagerGroup(userId, groupId)) return true;
 
   const permission = await getUserGroupPermission(userId, groupId);
   return permission?.can_update === 1;
@@ -619,6 +677,7 @@ export async function canUserExplicitlyUpdateGroup(userId: number, groupId: numb
  */
 export async function canUserExplicitlyDeleteGroup(userId: number, groupId: number): Promise<boolean> {
   if (await isSuperuser(userId)) return true;
+  if (await isLockedManagerGroup(userId, groupId)) return true;
 
   const permission = await getUserGroupPermission(userId, groupId);
   return permission?.can_delete === 1;

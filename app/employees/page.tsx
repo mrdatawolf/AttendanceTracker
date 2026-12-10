@@ -88,6 +88,10 @@ export default function UsersPage() {
   // Check if leave management is enabled for this brand
   const leaveManagementEnabled = brandFeatures?.features?.leaveManagement?.enabled ?? false;
   const officePresenceEnabled = brandFeatures?.features?.officePresenceTracking?.enabled ?? false;
+  // Show the abbreviation column/field when office presence uses it, or when the brand
+  // auto-generates abbreviations (so admins can still review and change them).
+  const abbreviationEnabled = officePresenceEnabled
+    || (brandFeatures?.features?.leaveManagement?.autogenerateNameAbbreviation ?? false);
   const isAdmin = user?.group?.is_master === 1 || user?.role_id === 1;
   const canSeeInactive = isAdmin || user?.role_id === 2;
 
@@ -507,7 +511,7 @@ export default function UsersPage() {
             <TableRow>
               <TableHead>Employee #</TableHead>
               <TableHead>Name</TableHead>
-              {officePresenceEnabled && <TableHead>Abbrev</TableHead>}
+              {abbreviationEnabled && <TableHead>Abbrev</TableHead>}
               <TableHead>Email</TableHead>
               <TableHead>Job Title</TableHead>
               <TableHead>Group</TableHead>
@@ -519,7 +523,7 @@ export default function UsersPage() {
           <TableBody>
             {filteredEmployees.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7 + (leaveManagementEnabled ? 1 : 0) + (officePresenceEnabled ? 1 : 0)} className="text-center text-muted-foreground">
+                <TableCell colSpan={7 + (leaveManagementEnabled ? 1 : 0) + (abbreviationEnabled ? 1 : 0)} className="text-center text-muted-foreground">
                   {searchQuery.trim() ? 'No employees match your search' : 'No employees found'}
                 </TableCell>
               </TableRow>
@@ -538,7 +542,7 @@ export default function UsersPage() {
                   <TableCell className="font-medium">
                     {employee.first_name} {employee.last_name}
                   </TableCell>
-                  {officePresenceEnabled && (
+                  {abbreviationEnabled && (
                     <TableCell className="font-mono text-xs">
                       {employee.abbreviation || '-'}
                     </TableCell>
@@ -725,7 +729,7 @@ export default function UsersPage() {
               />
             </div>
 
-            {officePresenceEnabled && (
+            {abbreviationEnabled && (
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="abbreviation">Abbreviation</Label>
@@ -738,10 +742,12 @@ export default function UsersPage() {
                     maxLength={3}
                     placeholder="e.g. JDS"
                   />
-                  <p className="text-xs text-muted-foreground">Unique 1-3 character ID for office presence bar</p>
+                  <p className="text-xs text-muted-foreground">
+                    {officePresenceEnabled ? 'Unique 1-3 character ID for office presence bar' : 'Unique 1-3 character ID'}
+                  </p>
                 </div>
 
-                {isAdmin && (
+                {isAdmin && officePresenceEnabled && (
                   <div className="space-y-2">
                     <Label htmlFor="show_in_office_presence">Show in Office Presence</Label>
                     <Select

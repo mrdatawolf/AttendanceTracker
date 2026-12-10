@@ -7,6 +7,7 @@ import { db } from '@/lib/db-sqlite';
 import { serializeBigInt } from '@/lib/utils';
 import { getBrandFeatures, isAutoGenerateAbbreviation } from '@/lib/brand-features';
 import { generateUniqueAbbreviation } from '@/lib/abbreviation';
+import { ensureEmployeeAbbreviation, getTakenAbbreviations } from '@/lib/abbreviation-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -164,29 +165,7 @@ export async function POST(request: NextRequest) {
           });
 
           // Auto-generate abbreviation if feature is on and employee has none
-          const reactivatedRow = await db.execute({
-            sql: 'SELECT abbreviation FROM employees WHERE id = ?',
-            args: [existingId],
-          });
-          if (!(reactivatedRow.rows[0] as any)?.abbreviation) {
-            const brandFeatures = await getBrandFeatures();
-            if (isAutoGenerateAbbreviation(brandFeatures)) {
-              const existingAbbrs = await db.execute({
-                sql: 'SELECT abbreviation FROM employees WHERE abbreviation IS NOT NULL AND is_active = 1 AND id != ?',
-                args: [existingId],
-              });
-              const existingSet = new Set<string>(
-                (existingAbbrs.rows as any[]).map(r => String(r.abbreviation).toUpperCase())
-              );
-              const abbr = generateUniqueAbbreviation(firstName, lastName, existingSet);
-              if (abbr) {
-                await db.execute({
-                  sql: 'UPDATE employees SET abbreviation = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-                  args: [abbr, existingId],
-                });
-              }
-            }
-          }
+          const reactivatedAbbreviation = await ensureEmployeeAbbreviation(existingId);
 
           // Link and return early
           await setUserEmployeeId(authUser.id, employeeId);
@@ -213,6 +192,7 @@ export async function POST(request: NextRequest) {
               group_id: authUser.group_id,
               role_id: authUser.role_id,
               employee_id: employeeId,
+              employee_abbreviation: reactivatedAbbreviation,
               is_superuser: authUser.is_superuser,
               group: authUser.group,
               role: authUser.role,
@@ -225,13 +205,7 @@ export async function POST(request: NextRequest) {
       let autoAbbreviation: string | undefined;
       const brandFeaturesForNew = await getBrandFeatures();
       if (isAutoGenerateAbbreviation(brandFeaturesForNew)) {
-        const existingAbbrs = await db.execute({
-          sql: 'SELECT abbreviation FROM employees WHERE abbreviation IS NOT NULL AND is_active = 1',
-          args: [],
-        });
-        const existingSet = new Set<string>(
-          (existingAbbrs.rows as any[]).map(r => String(r.abbreviation).toUpperCase())
-        );
+        const existingSet = await getTakenAbbreviations();
         autoAbbreviation = generateUniqueAbbreviation(firstName, lastName, existingSet) || undefined;
       }
 
@@ -299,6 +273,9 @@ export async function POST(request: NextRequest) {
     // Link user to employee
     await setUserEmployeeId(authUser.id, employeeId);
 
+    // Covers linking to an existing employee that has no abbreviation yet
+    const employee_abbreviation = await ensureEmployeeAbbreviation(employeeId);
+
     await logAudit({
       user_id: authUser.id,
       action: 'UPDATE',
@@ -324,6 +301,7 @@ export async function POST(request: NextRequest) {
           group_id: authUser.group_id,
           role_id: authUser.role_id,
           employee_id: employeeId,
+          employee_abbreviation,
           is_superuser: authUser.is_superuser,
           group: authUser.group,
           role: authUser.role,

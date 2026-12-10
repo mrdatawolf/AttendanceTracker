@@ -16,6 +16,7 @@ import { db } from '@/lib/db-sqlite';
 import { serializeBigInt } from '@/lib/utils';
 import { getBrandFeatures, isAutoGenerateAbbreviation } from '@/lib/brand-features';
 import { generateUniqueAbbreviation } from '@/lib/abbreviation';
+import { ensureEmployeeAbbreviation, getTakenAbbreviations } from '@/lib/abbreviation-server';
 
 export async function GET(request: NextRequest) {
   try {
@@ -112,6 +113,7 @@ export async function GET(request: NextRequest) {
           // Link the auto-created employee to the user
           try {
             await setUserEmployeeId(authUser.id, newEmployee.id);
+            await ensureEmployeeAbbreviation(newEmployee.id);
           } catch (linkError) {
             console.error('Failed to link auto-created employee to user (non-critical):', linkError);
           }
@@ -179,13 +181,7 @@ export async function POST(request: NextRequest) {
     if (!body.abbreviation && body.first_name && body.last_name) {
       const brandFeatures = await getBrandFeatures();
       if (isAutoGenerateAbbreviation(brandFeatures)) {
-        const existingResult = await db.execute({
-          sql: 'SELECT abbreviation FROM employees WHERE abbreviation IS NOT NULL AND is_active = 1',
-          args: [],
-        });
-        const existingSet = new Set<string>(
-          (existingResult.rows as any[]).map(r => String(r.abbreviation).toUpperCase())
-        );
+        const existingSet = await getTakenAbbreviations();
         const abbr = generateUniqueAbbreviation(body.first_name, body.last_name, existingSet);
         if (abbr) body.abbreviation = abbr;
       }
