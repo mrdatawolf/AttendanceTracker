@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser, getClientIP, getUserAgent } from '@/lib/middleware/auth';
-import { setUserEmployeeId, logAudit } from '@/lib/queries-auth';
+import { setUserEmployeeId, logAudit, getGroupIdByName, MANAGERS_GROUP_NAME } from '@/lib/queries-auth';
 import { authDb } from '@/lib/db-auth';
 import { getAllEmployees, createEmployee } from '@/lib/queries-sqlite';
 import { db } from '@/lib/db-sqlite';
@@ -10,11 +10,66 @@ import { generateUniqueAbbreviation } from '@/lib/abbreviation';
 
 export const dynamic = 'force-dynamic';
 
+type AuthUser = NonNullable<Awaited<ReturnType<typeof getAuthUser>>>;
+
+type LinkSource = 'own_group' | 'managers' | 'unassigned';
+
+const SOURCE_ORDER: Record<LinkSource, number> = { own_group: 0, managers: 1, unassigned: 2 };
+
+/**
+ * Employees the given user may link themselves to:
+ *   - active employees in the user's own group,
+ *   - for Administrator/Manager roles only: active employees in the "Managers"
+ *     group (manager employee records live there while the manager's login
+ *     stays in their department group),
+ *   - active employees with no group,
+ * excluding employees already linked to a different user.
+ *
+ * Used by both GET (to list) and POST (to validate), so the two can't drift.
+ */
+async function getLinkableEmployees(authUser: AuthUser) {
+  // Only Administrators (role 1) and Managers (role 2) are offered the Managers group
+  const managersGroupId = authUser.role_id === 1 || authUser.role_id === 2
+    ? await getGroupIdByName(MANAGERS_GROUP_NAME)
+    : null;
+
+  const linkedResult = await authDb.execute({
+    sql: 'SELECT employee_id FROM users WHERE employee_id IS NOT NULL AND id != ?',
+    args: [authUser.id],
+  });
+  const linkedEmployeeIds = new Set(
+    linkedResult.rows.map((row: any) => Number(row.employee_id))
+  );
+
+  const allEmployees = await getAllEmployees();
+  const linkable: Array<(typeof allEmployees)[number] & { link_source: LinkSource; link_group: string }> = [];
+
+  for (const emp of allEmployees) {
+    if (emp.is_active !== 1 || linkedEmployeeIds.has(emp.id)) continue;
+
+    let source: LinkSource | null = null;
+    if (!emp.group_id) source = 'unassigned';
+    else if (authUser.group_id && emp.group_id === authUser.group_id) source = 'own_group';
+    else if (managersGroupId && emp.group_id === managersGroupId) source = 'managers';
+    if (!source) continue;
+
+    const label =
+      source === 'own_group' ? (authUser.group?.name || 'Your group')
+      : source === 'managers' ? MANAGERS_GROUP_NAME
+      : 'No group';
+
+    linkable.push({ ...emp, link_source: source, link_group: label });
+  }
+
+  // Stable sort keeps the last/first name order from getAllEmployees within each section
+  return linkable.sort((a, b) => SOURCE_ORDER[a.link_source] - SOURCE_ORDER[b.link_source]);
+}
+
 /**
  * GET /api/user-employee-link
  *
- * Returns employees available for the current user to link to.
- * Filters to user's group and excludes employees already linked to other users.
+ * Returns employees available for the current user to link to
+ * (see getLinkableEmployees for the rules).
  */
 export async function GET(request: NextRequest) {
   try {
@@ -23,26 +78,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Get all active employees
-    let employees = await getAllEmployees();
-    employees = employees.filter(emp => emp.is_active === 1);
-
-    // Filter to user's group if they have one (also include unassigned employees)
-    if (authUser.group_id) {
-      employees = employees.filter(emp => !emp.group_id || emp.group_id === authUser.group_id);
-    }
-
-    // Get employee IDs already linked to other users
-    const linkedResult = await authDb.execute({
-      sql: 'SELECT employee_id FROM users WHERE employee_id IS NOT NULL AND id != ?',
-      args: [authUser.id],
-    });
-    const linkedEmployeeIds = new Set(
-      linkedResult.rows.map((row: any) => Number(row.employee_id))
-    );
-
-    // Filter out already-linked employees
-    const availableEmployees = employees.filter(emp => !linkedEmployeeIds.has(emp.id));
+    const availableEmployees = await getLinkableEmployees(authUser);
 
     return NextResponse.json({
       employees: serializeBigInt(availableEmployees),
@@ -235,25 +271,22 @@ export async function POST(request: NextRequest) {
     } else if (body.employeeId) {
       employeeId = Number(body.employeeId);
 
-      // Verify employee exists
-      const employees = await getAllEmployees();
-      const employee = employees.find(e => e.id === employeeId);
-      if (!employee) {
+      // Only allow employees this user is offered on the link screen
+      const linkable = await getLinkableEmployees(authUser);
+      if (!linkable.some(e => e.id === employeeId)) {
+        const linkedResult = await authDb.execute({
+          sql: 'SELECT id FROM users WHERE employee_id = ? AND id != ?',
+          args: [employeeId, authUser.id],
+        });
+        if (linkedResult.rows.length > 0) {
+          return NextResponse.json(
+            { error: 'This employee is already linked to another user' },
+            { status: 409 }
+          );
+        }
         return NextResponse.json(
-          { error: 'Employee not found' },
-          { status: 404 }
-        );
-      }
-
-      // Verify not already linked to another user
-      const linkedResult = await authDb.execute({
-        sql: 'SELECT id, username FROM users WHERE employee_id = ? AND id != ?',
-        args: [employeeId, authUser.id],
-      });
-      if (linkedResult.rows.length > 0) {
-        return NextResponse.json(
-          { error: 'This employee is already linked to another user' },
-          { status: 409 }
+          { error: 'You cannot link to this employee. Ask an administrator to link it for you.' },
+          { status: 403 }
         );
       }
     } else {

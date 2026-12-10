@@ -49,6 +49,7 @@ interface User {
   email?: string;
   group_id: number;
   role_id?: number;
+  employee_id?: number;
   is_active: number;
   is_superuser?: number; // Deprecated
   last_login?: string;
@@ -56,6 +57,18 @@ interface User {
   role?: Role;
   has_password?: boolean;
 }
+
+interface EmployeeOption {
+  id: number;
+  first_name: string;
+  last_name: string;
+  employee_number?: string;
+  group_id: number | null;
+  is_active: number;
+  linked_user: { id: number; username: string } | null;
+}
+
+const NO_EMPLOYEE = 'none';
 
 interface Group {
   id: number;
@@ -77,6 +90,8 @@ export default function UsersPage() {
   const [permissionsDialogOpen, setPermissionsDialogOpen] = useState(false);
   const [selectedUserForPermissions, setSelectedUserForPermissions] = useState<User | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  // null = not loaded or not permitted (only user managers can link employees)
+  const [employeeOptions, setEmployeeOptions] = useState<EmployeeOption[] | null>(null);
   const [formData, setFormData] = useState({
     username: '',
     password: '',
@@ -84,6 +99,7 @@ export default function UsersPage() {
     email: '',
     group_id: '',
     role_id: '',
+    employee_id: NO_EMPLOYEE,
   });
 
   // Set the current screen for help context
@@ -107,6 +123,7 @@ export default function UsersPage() {
       loadUsers();
       loadGroups();
       loadRoles();
+      loadEmployeeOptions();
     }
   }, [isAuthenticated, showInactive, currentUser]);
 
@@ -166,6 +183,25 @@ export default function UsersPage() {
     }
   };
 
+  const loadEmployeeOptions = async () => {
+    try {
+      const response = await authFetch('/api/users?employeeOptions=1');
+      if (response.ok) {
+        setEmployeeOptions(await response.json());
+      } else {
+        setEmployeeOptions(null);
+      }
+    } catch (error) {
+      console.error('Failed to load employee options:', error);
+    }
+  };
+
+  const getEmployeeLabel = (employeeId?: number) => {
+    if (!employeeId) return null;
+    const emp = employeeOptions?.find((e) => e.id === employeeId);
+    return emp ? `${emp.first_name} ${emp.last_name}` : `#${employeeId}`;
+  };
+
   const handleOpenPermissionsDialog = (user: User) => {
     setSelectedUserForPermissions(user);
     setPermissionsDialogOpen(true);
@@ -181,6 +217,7 @@ export default function UsersPage() {
         email: user.email || '',
         group_id: user.group_id.toString(),
         role_id: user.role_id?.toString() || '',
+        employee_id: user.employee_id ? user.employee_id.toString() : NO_EMPLOYEE,
       });
     } else {
       setEditingUser(null);
@@ -191,6 +228,7 @@ export default function UsersPage() {
         email: '',
         group_id: '',
         role_id: '',
+        employee_id: NO_EMPLOYEE,
       });
     }
     setIsDialogOpen(true);
@@ -204,8 +242,9 @@ export default function UsersPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    const { employee_id: _employeeId, ...createFields } = formData;
     const payload = {
-      ...formData,
+      ...createFields,
       group_id: parseInt(formData.group_id),
       role_id: formData.role_id ? parseInt(formData.role_id) : undefined,
     };
@@ -224,6 +263,12 @@ export default function UsersPage() {
         // Only include password if it's been changed
         if (formData.password) {
           updatePayload.password = formData.password;
+        }
+
+        // Only send the employee link if it changed
+        const newEmployeeId = formData.employee_id === NO_EMPLOYEE ? null : parseInt(formData.employee_id);
+        if (employeeOptions && newEmployeeId !== (editingUser.employee_id ?? null)) {
+          updatePayload.employee_id = newEmployeeId;
         }
 
         const response = await authFetch('/api/users', {
@@ -266,6 +311,7 @@ export default function UsersPage() {
       handleCloseDialog();
       clearCachedDataByPrefix('users:list:');
       loadUsers();
+      loadEmployeeOptions();
     } catch (error) {
       console.error('Failed to save user:', error);
       alert(error instanceof Error ? error.message : 'Failed to save user');
@@ -394,6 +440,7 @@ export default function UsersPage() {
               <TableHead>Email</TableHead>
               <TableHead>Group</TableHead>
               <TableHead>Role</TableHead>
+              {employeeOptions && <TableHead>Linked Employee</TableHead>}
               <TableHead>Status</TableHead>
               <TableHead>Last Login</TableHead>
               <TableHead className="text-right">Actions</TableHead>
@@ -402,7 +449,7 @@ export default function UsersPage() {
           <TableBody>
             {filteredUsers.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                <TableCell colSpan={employeeOptions ? 9 : 8} className="text-center text-muted-foreground">
                   {searchQuery.trim() ? 'No users match your search' : 'No users found'}
                 </TableCell>
               </TableRow>
@@ -421,6 +468,13 @@ export default function UsersPage() {
                       {user.role?.name || getRoleName(user.role_id)}
                     </Badge>
                   </TableCell>
+                  {employeeOptions && (
+                    <TableCell>
+                      {getEmployeeLabel(user.employee_id) ?? (
+                        <span className="text-muted-foreground">-</span>
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell>
                     {user.is_active === 1 ? (
                       <Badge variant="default" className="bg-green-600">Active</Badge>
@@ -615,6 +669,44 @@ export default function UsersPage() {
                 Roles control what actions the user can perform (create, read, update, delete)
               </p>
             </div>
+
+            {editingUser && employeeOptions && (
+              <div className="space-y-2">
+                <Label htmlFor="employee_id">Linked Employee</Label>
+                <Select
+                  value={formData.employee_id}
+                  onValueChange={(value) =>
+                    setFormData({ ...formData, employee_id: value })
+                  }
+                >
+                  <SelectTrigger id="employee_id">
+                    <SelectValue placeholder="Not linked" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_EMPLOYEE}>Not linked</SelectItem>
+                    {employeeOptions
+                      .filter((emp) => emp.is_active === 1 || emp.id === editingUser.employee_id)
+                      .map((emp) => {
+                        const linkedElsewhere = !!emp.linked_user && emp.linked_user.id !== editingUser.id;
+                        return (
+                          <SelectItem key={emp.id} value={emp.id.toString()} disabled={linkedElsewhere}>
+                            {emp.last_name}, {emp.first_name}
+                            <span className="text-xs text-muted-foreground ml-2">
+                              {emp.group_id ? getGroupName(emp.group_id) : 'No group'}
+                              {emp.is_active !== 1 ? ' · inactive' : ''}
+                              {linkedElsewhere ? ` · linked to ${emp.linked_user!.username}` : ''}
+                            </span>
+                          </SelectItem>
+                        );
+                      })}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  The employee profile this login tracks attendance for. Use this when the employee is in a
+                  different group than the user (for example, a manager whose employee record is in Managers).
+                </p>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-4">
               <Button type="button" variant="outline" onClick={handleCloseDialog}>

@@ -44,6 +44,31 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get('id');
 
+    // Employee picker for the admin "Linked Employee" field: every employee,
+    // with the user each one is already linked to (if any).
+    if (searchParams.get('employeeOptions') === '1') {
+      if (!await canManageUserAccounts(authUser)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+      const { db: attendanceDb } = await import('@/lib/db-sqlite');
+      const empResult = await attendanceDb.execute(
+        'SELECT id, first_name, last_name, employee_number, group_id, is_active FROM employees ORDER BY last_name, first_name'
+      );
+      const linkedUsers = (await getAllUsers()).filter(u => u.employee_id);
+      const linkedBy = new Map(linkedUsers.map(u => [Number(u.employee_id), { id: u.id, username: u.username }]));
+      return NextResponse.json(
+        (empResult.rows as any[]).map(e => ({
+          id: Number(e.id),
+          first_name: e.first_name,
+          last_name: e.last_name,
+          employee_number: e.employee_number ?? undefined,
+          group_id: e.group_id != null ? Number(e.group_id) : null,
+          is_active: Number(e.is_active),
+          linked_user: linkedBy.get(Number(e.id)) ?? null,
+        }))
+      );
+    }
+
     if (userId) {
       const user = await getUserById(parseInt(userId));
       if (user) {
@@ -212,6 +237,38 @@ export async function PUT(request: NextRequest) {
       args.push(body.is_superuser);
     }
 
+    // Admin link/unlink of the user's employee profile (null clears it)
+    if (body.employee_id !== undefined) {
+      const newEmployeeId = body.employee_id === null ? null : Number(body.employee_id);
+      if (newEmployeeId !== null) {
+        if (!Number.isInteger(newEmployeeId) || newEmployeeId <= 0) {
+          return NextResponse.json({ error: 'Invalid employee_id' }, { status: 400 });
+        }
+        const { db: attendanceDb } = await import('@/lib/db-sqlite');
+        const emp = await attendanceDb.execute({
+          sql: 'SELECT id FROM employees WHERE id = ?',
+          args: [newEmployeeId],
+        });
+        if (emp.rows.length === 0) {
+          return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
+        }
+        const { authDb } = await import('@/lib/db-auth');
+        const taken = await authDb.execute({
+          sql: 'SELECT username FROM users WHERE employee_id = ? AND id != ?',
+          args: [newEmployeeId, userId],
+        });
+        if (taken.rows.length > 0) {
+          const other = (taken.rows[0] as any).username;
+          return NextResponse.json(
+            { error: `That employee is already linked to user "${other}"` },
+            { status: 409 }
+          );
+        }
+      }
+      updates.push('employee_id = ?');
+      args.push(newEmployeeId);
+    }
+
     if (body.password) {
       updates.push('password_hash = ?');
       args.push(await hashPassword(body.password));
@@ -247,12 +304,14 @@ export async function PUT(request: NextRequest) {
         email: oldUser.email,
         group_id: oldUser.group_id,
         is_active: oldUser.is_active,
+        employee_id: oldUser.employee_id ?? null,
       }),
       new_values: JSON.stringify({
         full_name: updatedUser?.full_name,
         email: updatedUser?.email,
         group_id: updatedUser?.group_id,
         is_active: updatedUser?.is_active,
+        employee_id: updatedUser?.employee_id ?? null,
       }),
       ip_address: getClientIP(request),
       user_agent: getUserAgent(request),

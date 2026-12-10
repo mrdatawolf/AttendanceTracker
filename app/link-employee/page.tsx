@@ -7,17 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AlertCircle, UserPlus, Link as LinkIcon } from 'lucide-react';
 import { Spinner } from '@/components/spinner';
 
-interface LinkableEmployee {
-  id: number;
-  first_name: string;
-  last_name: string;
-  email?: string;
-  employee_number?: string;
-}
+import { LinkableEmployeeOptions, type LinkableEmployee } from '@/components/linkable-employee-options';
 
 export default function LinkEmployeePage() {
   const router = useRouter();
@@ -204,12 +198,7 @@ export default function LinkEmployeePage() {
                     <SelectValue placeholder="Select your employee profile" />
                   </SelectTrigger>
                   <SelectContent>
-                    {employees.map((emp) => (
-                      <SelectItem key={emp.id} value={String(emp.id)}>
-                        {emp.first_name} {emp.last_name}
-                        {emp.employee_number ? ` (${emp.employee_number})` : ''}
-                      </SelectItem>
-                    ))}
+                    <LinkableEmployeeOptions employees={employees} />
                   </SelectContent>
                 </Select>
               </div>

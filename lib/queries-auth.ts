@@ -123,6 +123,7 @@ export async function getAllUsers(): Promise<UserWithDetails[]> {
       is_active: row.is_active,
       is_superuser: row.is_superuser,
       role_id: row.role_id,
+      employee_id: row.employee_id ?? undefined,
       color_mode: row.color_mode,
       last_login: row.last_login,
       created_at: row.created_at,
@@ -191,11 +192,28 @@ export async function updateUserLastLogin(userId: number): Promise<void> {
   });
 }
 
-export async function setUserEmployeeId(userId: number, employeeId: number): Promise<void> {
+export async function setUserEmployeeId(userId: number, employeeId: number | null): Promise<void> {
   await db.execute({
     sql: 'UPDATE users SET employee_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
     args: [employeeId, userId],
   });
+}
+
+/**
+ * Group that holds team-leader / manager employee records.
+ * Customers keep manager employees in a group named "Managers" even though the
+ * managers' user accounts live in their department group, so employee linking
+ * always offers unlinked employees from this group.
+ */
+export const MANAGERS_GROUP_NAME = 'Managers';
+
+export async function getGroupIdByName(name: string): Promise<number | null> {
+  const result = await db.execute({
+    sql: 'SELECT id FROM groups WHERE name = ? COLLATE NOCASE LIMIT 1',
+    args: [name],
+  });
+  const row = result.rows[0] as unknown as { id: number } | undefined;
+  return row ? Number(row.id) : null;
 }
 
 export async function clearEmployeeIdByEmployee(employeeId: number): Promise<void> {

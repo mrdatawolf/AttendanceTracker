@@ -5,18 +5,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/spinner';
 import { useAuth } from '@/lib/auth-context';
 import { Link as LinkIcon, UserPlus, Unlink, Check, AlertCircle } from 'lucide-react';
 
-interface LinkableEmployee {
-  id: number;
-  first_name: string;
-  last_name: string;
-  email?: string;
-  employee_number?: string;
-}
+import { LinkableEmployeeOptions, type LinkableEmployee } from '@/components/linkable-employee-options';
 
 export function EmployeeLinkSettings() {
   const { user, authFetch } = useAuth();
@@ -228,17 +222,12 @@ export function EmployeeLinkSettings() {
                   <SelectValue placeholder="Select an employee..." />
                 </SelectTrigger>
                 <SelectContent>
-                  {employees.map((emp) => (
-                    <SelectItem key={emp.id} value={String(emp.id)}>
-                      {emp.first_name} {emp.last_name}
-                      {emp.employee_number ? ` (${emp.employee_number})` : ''}
-                    </SelectItem>
-                  ))}
+                  <LinkableEmployeeOptions employees={employees} />
                 </SelectContent>
               </Select>
             ) : (
               <p className="text-sm text-muted-foreground">
-                No unlinked employees available in your group. Try creating a new one instead.
+                No unlinked employees available in your group or the Managers group. Try creating a new one instead.
               </p>
             )}
             <div className="flex gap-2">
