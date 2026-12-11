@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/middleware/auth';
-import { getUserReadableGroups, isSuperuser, getGroupById } from '@/lib/queries-auth';
+import { getGroupById } from '@/lib/queries-auth';
+import { reportScopeIncludes, getReportScope } from '@/lib/report-scope';
 import { db } from '@/lib/db-sqlite';
-import { getBrandFeatures, isGlobalReadAccessEnabled } from '@/lib/brand-features';
+import { getBrandFeatures } from '@/lib/brand-features';
 import { getBrandTimeCodes } from '@/lib/brand-time-codes';
 import { calculateAccrual, type AccrualRule } from '@/lib/accrual-calculations';
 import { getEmployeeAccrualRules } from '@/lib/employee-accrual-rules';
@@ -51,13 +52,7 @@ export async function GET(request: NextRequest) {
 
     const empId = parseInt(employeeId);
 
-    // Permission check
-    const userIsSuperuser = await isSuperuser(authUser.id)
-      || authUser.group?.is_master === 1
-      || authUser.group?.can_view_all === 1
-      || authUser.role?.can_access_all_groups === 1;
     const brandFeatures = await getBrandFeatures();
-    const globalRead = isGlobalReadAccessEnabled(brandFeatures);
 
     // Get employee details. Inactive (former) employees are allowed here since this
     // endpoint always targets one explicitly-selected employee by id.
@@ -86,15 +81,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
     }
 
-    // Check permission: user must be able to see this employee
-    if (!userIsSuperuser && !globalRead) {
-      const readableGroupIds = await getUserReadableGroups(authUser.id);
-      if (authUser.group_id && !readableGroupIds.includes(authUser.group_id)) {
-        readableGroupIds.push(authUser.group_id);
-      }
-      if (employee.group_id && !readableGroupIds.includes(employee.group_id)) {
-        return NextResponse.json({ error: 'Access denied' }, { status: 403 });
-      }
+    // Admins see everyone; managers their readable groups; employees only themselves
+    if (!reportScopeIncludes(await getReportScope(authUser), employee)) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
     const brandTimeCodes = getBrandTimeCodes() || [];

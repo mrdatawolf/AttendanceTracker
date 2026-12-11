@@ -222,7 +222,7 @@ export default function ReportsPage() {
       const [employeesRes, timeCodesRes, groupsRes, reportDefsRes] = await Promise.all([
         authFetch('/api/employees'),
         authFetch('/api/time-codes'),
-        authFetch('/api/groups'),
+        authFetch('/api/groups?readable=1'),
         authFetch('/api/report-definitions'),
       ]);
 
@@ -586,7 +586,7 @@ export default function ReportsPage() {
               }
             />
 
-            <div className="w-3/5 mx-auto space-y-2 [&_td]:py-1 [&_th]:py-1 [&_th]:h-auto print:w-full">
+            <div className="w-3/5 mx-auto space-y-2 [&_td]:py-1 [&_th]:py-1 [&_th]:h-auto print:w-full print:space-y-1 print:[&_td]:py-0.5 print:[&_th]:py-0.5 print:[&_td]:px-2 print:[&_th]:px-2">
               <AttendanceManagementReport
                 data={attendanceManagementData}
                 loading={reportLoading}

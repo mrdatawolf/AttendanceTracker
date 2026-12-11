@@ -180,8 +180,10 @@
 
 /* Print-ready reports: force light theme on paper regardless of active color mode */
 @media print {
+  /* No `size` set on purpose: the print dialog opens in portrait (the default)
+     and the user can still switch Layout to landscape for wide reports.
+     Setting `size: portrait` or `size: landscape` would force it and hide that option. */
   @page {
-    size: landscape;
     margin: 0.5in;
   }
 

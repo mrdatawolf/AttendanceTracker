@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/middleware/auth';
-import { getUserReadableGroups, isSuperuser, getAllGroups } from '@/lib/queries-auth';
+import { getAllGroups } from '@/lib/queries-auth';
+import { getReportScope, reportScopeSql } from '@/lib/report-scope';
 import { db } from '@/lib/db-sqlite';
-import { getBrandFeatures, isGlobalReadAccessEnabled } from '@/lib/brand-features';
 import { getBrandTimeCodeByCode, getAccrualRuleForTimeCode } from '@/lib/brand-time-codes';
 import { calculateAccrual, explainAccrualResult, renderFormulaBreakdown, type AccrualRule } from '@/lib/accrual-calculations';
 import { getEmployeeAccrualRulesForEmployees } from '@/lib/employee-accrual-rules';
@@ -39,14 +39,8 @@ export async function GET(request: NextRequest) {
     const year = yearParam ? parseInt(yearParam) : new Date().getFullYear();
     const asOfDate = new Date();
 
-    const brandFeatures = await getBrandFeatures();
-
-    // Permission filtering — same rule as the other employee-scoped reports.
-    const userIsSuperuser = await isSuperuser(authUser.id)
-      || authUser.group?.is_master === 1
-      || authUser.group?.can_view_all === 1
-      || authUser.role?.can_access_all_groups === 1;
-    const globalRead = isGlobalReadAccessEnabled(brandFeatures);
+    // Admins see everyone; managers their readable groups; employees only themselves
+    const scope = await getReportScope(authUser);
 
     let employeeSql = `
       SELECT id, first_name, last_name, role, group_id,
@@ -56,20 +50,9 @@ export async function GET(request: NextRequest) {
     `;
     const employeeArgs: any[] = [];
 
-    if (!userIsSuperuser && !globalRead) {
-      const readableGroupIds = await getUserReadableGroups(authUser.id);
-      if (authUser.group_id && !readableGroupIds.includes(authUser.group_id)) {
-        readableGroupIds.push(authUser.group_id);
-      }
-
-      if (readableGroupIds.length > 0) {
-        const placeholders = readableGroupIds.map(() => '?').join(', ');
-        employeeSql += ` AND (group_id IS NULL OR group_id IN (${placeholders}))`;
-        employeeArgs.push(...readableGroupIds);
-      } else {
-        employeeSql += ' AND group_id IS NULL';
-      }
-    }
+    const scoped = reportScopeSql(scope, 'employees');
+    employeeSql += scoped.sql;
+    employeeArgs.push(...scoped.args);
 
     employeeSql += ' ORDER BY last_name, first_name';
 

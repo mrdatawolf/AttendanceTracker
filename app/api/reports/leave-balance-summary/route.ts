@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/middleware/auth';
-import { getUserReadableGroups, isSuperuser } from '@/lib/queries-auth';
+import { getReportScope, reportScopeSql } from '@/lib/report-scope';
 import { db } from '@/lib/db-sqlite';
-import { getBrandFeatures, getLeaveBalanceSummaryConfig, isGlobalReadAccessEnabled } from '@/lib/brand-features';
+import { getBrandFeatures, getLeaveBalanceSummaryConfig } from '@/lib/brand-features';
 import { getBrandTimeCodes } from '@/lib/brand-time-codes';
 import { calculateAccrual, type AccrualResult, type AccrualRule } from '@/lib/accrual-calculations';
 import { getEmployeeAccrualRulesForEmployees } from '@/lib/employee-accrual-rules';
@@ -137,12 +137,8 @@ export async function GET(request: NextRequest) {
       brandTimeCodes.map(tc => [tc.code, tc.default_allocation])
     );
 
-    // Check if user is superuser or has global read access for permission filtering
-    const userIsSuperuser = await isSuperuser(authUser.id)
-      || authUser.group?.is_master === 1
-      || authUser.group?.can_view_all === 1
-      || authUser.role?.can_access_all_groups === 1;
-    const globalRead = isGlobalReadAccessEnabled(brandFeatures);
+    // Admins see everyone; managers their readable groups; employees only themselves
+    const scope = await getReportScope(authUser);
 
     // Build employee query with permission filtering
     let employeeSql = `
@@ -152,20 +148,9 @@ export async function GET(request: NextRequest) {
     `;
     const employeeArgs: any[] = [];
 
-    if (!userIsSuperuser && !globalRead) {
-      const readableGroupIds = await getUserReadableGroups(authUser.id);
-      if (authUser.group_id && !readableGroupIds.includes(authUser.group_id)) {
-        readableGroupIds.push(authUser.group_id);
-      }
-
-      if (readableGroupIds.length > 0) {
-        const placeholders = readableGroupIds.map(() => '?').join(', ');
-        employeeSql += ` AND (group_id IS NULL OR group_id IN (${placeholders}))`;
-        employeeArgs.push(...readableGroupIds);
-      } else {
-        employeeSql += ' AND group_id IS NULL';
-      }
-    }
+    const scoped = reportScopeSql(scope, 'employees');
+    employeeSql += scoped.sql;
+    employeeArgs.push(...scoped.args);
 
     employeeSql += ' ORDER BY last_name, first_name';
 

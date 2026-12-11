@@ -154,6 +154,12 @@ function AttendanceContent() {
   const [selectedInactive, setSelectedInactive] = useState(false);
   const [inactiveEmployees, setInactiveEmployees] = useState<Employee[]>([]);
   const [allEmployeesEntries, setAllEmployeesEntries] = useState<AttendanceEntry[]>([]);
+  // "Managers & Admins" view: read-only attendance for every Manager/Administrator,
+  // so leadership can line up time off regardless of group
+  const [leadershipView, setLeadershipView] = useState(false);
+  const [leadershipEmployees, setLeadershipEmployees] = useState<Employee[]>([]);
+  const [leadershipEntries, setLeadershipEntries] = useState<AttendanceEntry[]>([]);
+  const [leadershipEmployeeId, setLeadershipEmployeeId] = useState<number | null>(null);
   const { toast } = useToast();
   const { theme: themeId } = useTheme();
   const themeConfig = getTheme(themeId);
@@ -214,11 +220,18 @@ function AttendanceContent() {
   }, [selectedEmployeeId, year, isAuthenticated, viewAll]);
 
   useEffect(() => {
-    if (viewAll && isAuthenticated) {
+    if (viewAll && !leadershipView && isAuthenticated) {
       setEntriesReady(false);
       loadAllEmployeesData();
     }
-  }, [viewAll, year, isAuthenticated]);
+  }, [viewAll, leadershipView, year, isAuthenticated]);
+
+  useEffect(() => {
+    if (leadershipView && isAuthenticated) {
+      setEntriesReady(false);
+      loadLeadershipData();
+    }
+  }, [leadershipView, year, isAuthenticated]);
 
   // Lazily fetch inactive employees when the "Inactive" filter is selected
   useEffect(() => {
@@ -253,7 +266,9 @@ function AttendanceContent() {
   // Reload data when navigating to attendance page
   useEffect(() => {
     if (pathname === '/attendance' && isAuthenticated) {
-      if (viewAll) {
+      if (leadershipView) {
+        loadLeadershipData();
+      } else if (viewAll) {
         loadAllEmployeesData();
       } else if (selectedEmployeeId) {
         loadAttendanceData();
@@ -315,7 +330,7 @@ function AttendanceContent() {
       const [employeesRes, timeCodesRes, groupsRes] = await Promise.all([
         authFetch('/api/employees'),
         authFetch('/api/time-codes'),
-        authFetch('/api/groups'),
+        authFetch('/api/groups?readable=1'),
       ]);
 
       // If redirected to login due to expired session, stop processing
@@ -508,6 +523,42 @@ function AttendanceContent() {
     }
   };
 
+  const loadLeadershipData = async () => {
+    if (!isAuthenticated) return;
+
+    const cacheKey = `attendance:leadership:${year}`;
+    const cached = getCachedData<{ employees: Employee[]; entries: AttendanceEntry[] }>(cacheKey);
+    if (cached) {
+      setLeadershipEmployees(cached.employees);
+      setLeadershipEntries(cached.entries);
+      setEntriesReady(true);
+    }
+
+    try {
+      const res = await authFetch(`/api/attendance/leadership?year=${year}`);
+      if (res.status === 401) return;
+      if (res.ok) {
+        const data = await res.json();
+        const payload = {
+          employees: Array.isArray(data.employees) ? data.employees : [],
+          entries: Array.isArray(data.entries) ? data.entries : [],
+        };
+        setLeadershipEmployees(payload.employees);
+        setLeadershipEntries(payload.entries);
+        setCachedData(cacheKey, payload);
+      } else {
+        setLeadershipEmployees([]);
+        setLeadershipEntries([]);
+      }
+    } catch (error) {
+      console.error('Failed to load managers & admins attendance:', error);
+      setLeadershipEmployees([]);
+      setLeadershipEntries([]);
+    } finally {
+      setEntriesReady(true);
+    }
+  };
+
   const handleEntryChange = async (
     date: string,
     updatedEntries: AttendanceEntry[],
@@ -638,17 +689,32 @@ function AttendanceContent() {
   const isMasterUser = isMaster || isAdministrator || isManager;
 
   // Filter employees by selected group for the "All" view
+  // The user's own linked employee is listed under every group, since a manager's
+  // employee record often lives in a different group than the one they manage
   const filteredEmployees = (selectedInactive ? inactiveEmployees : employees)
-    .filter(e => !selectedGroupId || e.group_id === selectedGroupId);
+    .filter(e =>
+      !selectedGroupId ||
+      e.group_id === selectedGroupId ||
+      (!selectedInactive && !!user?.employee_id && e.id === user.employee_id)
+    );
+
+  // Managers & Admins view: everyone, or one person picked from the Employee dropdown
+  const shownLeadership = leadershipEmployeeId
+    ? leadershipEmployees.filter(e => e.id === leadershipEmployeeId)
+    : leadershipEmployees;
 
   // When viewAll, use all employees' entries (filtered by group/inactive if needed)
-  const activeEntries = viewAll
+  const activeEntries = leadershipView
+    ? leadershipEntries.filter(e => shownLeadership.some(emp => emp.id === e.employee_id))
+    : viewAll
     ? ((selectedGroupId || selectedInactive)
         ? allEmployeesEntries.filter(e => filteredEmployees.some(emp => emp.id === e.employee_id))
         : allEmployeesEntries)
     : entries;
 
-  const employeeNameMap: Record<number, string> | undefined = viewAll
+  const employeeNameMap: Record<number, string> | undefined = leadershipView
+    ? Object.fromEntries(shownLeadership.map(e => [e.id, `${e.first_name} ${e.last_name}`]))
+    : viewAll
     ? Object.fromEntries(filteredEmployees.map(e => [e.id, `${e.first_name} ${e.last_name}`]))
     : undefined;
 
@@ -659,7 +725,7 @@ function AttendanceContent() {
     timeCodes,
     onEntryChange: handleEntryChange,
     companyHolidays,
-    dailySummary,
+    dailySummary: leadershipView ? null : dailySummary,
     totalActiveEmployees,
     maxOutOfOffice,
     capacityWarningCount,
@@ -694,9 +760,18 @@ function AttendanceContent() {
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="group-filter" className="text-sm font-medium">Group</Label>
                     <Select
-                      value={selectedGroupId?.toString() ?? 'all'}
+                      value={leadershipView ? 'leadership' : (selectedGroupId?.toString() ?? 'all')}
                       onValueChange={(value) => {
                         setSelectedInactive(false);
+                        if (value === 'leadership') {
+                          setLeadershipView(true);
+                          setLeadershipEmployeeId(null);
+                          setSelectedGroupId(null);
+                          setViewAll(true);
+                          setSelectedEmployeeId(undefined);
+                          return;
+                        }
+                        setLeadershipView(false);
                         setSelectedGroupId(value === 'all' ? null : parseInt(value));
                       }}
                     >
@@ -704,6 +779,9 @@ function AttendanceContent() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
+                        {isMasterUser && (
+                          <SelectItem value="leadership">Managers &amp; Admins</SelectItem>
+                        )}
                         <SelectItem value="all">All Groups</SelectItem>
                         {visibleGroups.map(g => (
                           <SelectItem key={g.id} value={g.id.toString()}>{g.name}</SelectItem>
@@ -712,7 +790,7 @@ function AttendanceContent() {
                     </Select>
                   </div>
                 )}
-                {isMasterUser && (
+                {isMasterUser && !leadershipView && (
                   <div className="flex flex-col gap-1.5">
                     <Label className="text-sm font-medium opacity-0 select-none">Inactive</Label>
                     <Button
@@ -739,6 +817,26 @@ function AttendanceContent() {
                   <HelpArea helpId="employee-selector" bubblePosition="bottom">
                     <Label htmlFor="employee" className="text-sm font-medium cursor-help">Employee</Label>
                   </HelpArea>
+                  {leadershipView ? (
+                  <Select
+                    value={leadershipEmployeeId?.toString() ?? 'all'}
+                    onValueChange={(value) =>
+                      setLeadershipEmployeeId(value === 'all' ? null : parseInt(value))
+                    }
+                  >
+                    <SelectTrigger id="employee" className="h-9 w-48 text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Managers &amp; Admins</SelectItem>
+                      {leadershipEmployees.map(emp => (
+                        <SelectItem key={emp.id} value={emp.id.toString()}>
+                          {emp.last_name}, {emp.first_name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  ) : (
                   <Select
                     value={viewAll ? 'all' : (selectedEmployeeId?.toString() || '')}
                     onValueChange={(value) => {
@@ -764,6 +862,7 @@ function AttendanceContent() {
                       ))}
                     </SelectContent>
                   </Select>
+                  )}
                 </div>
               </div>
             )}

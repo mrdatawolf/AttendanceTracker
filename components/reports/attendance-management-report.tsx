@@ -63,23 +63,24 @@ export function AttendanceManagementReport({ data, loading }: AttendanceManageme
   return (
     <div className="space-y-2">
       {/* Report Title */}
-      <h2 className="text-xl font-bold text-center">Attendance Management Report</h2>
+      {/* Hidden in print: the reports page already prints the report name as its title */}
+      <h2 className="text-xl font-bold text-center print:hidden">Attendance Management Report</h2>
 
       {/* Header Section */}
-      <div className="border rounded-lg p-2">
+      <div className="border rounded-lg p-2 print:py-1">
         <table className="w-auto">
           <tbody>
             <tr>
-              <td className="font-semibold pr-4 py-1">Department:</td>
-              <td className="py-1">{data.header.department}</td>
+              <td className="font-semibold pr-4 py-1 print:py-0">Department:</td>
+              <td className="py-1 print:py-0">{data.header.department}</td>
             </tr>
             <tr>
-              <td className="font-semibold pr-4 py-1">Employee Name:</td>
-              <td className="py-1">{data.header.employeeName}</td>
+              <td className="font-semibold pr-4 py-1 print:py-0">Employee Name:</td>
+              <td className="py-1 print:py-0">{data.header.employeeName}</td>
             </tr>
             <tr>
-              <td className="font-semibold pr-4 py-1">Date Range From:</td>
-              <td className="py-1">
+              <td className="font-semibold pr-4 py-1 print:py-0">Date Range From:</td>
+              <td className="py-1 print:py-0">
                 {formatDate(data.header.startDate)}
                 <span className="mx-2 font-semibold">To:</span>
                 {formatDate(data.header.endDate)}
@@ -90,7 +91,8 @@ export function AttendanceManagementReport({ data, loading }: AttendanceManageme
       </div>
 
       {/* Summary Row: Time Code Summary + Day-of-Week Breakdown */}
-      <div className="flex flex-col lg:flex-row gap-2">
+      {/* print:flex-row keeps the panels side by side on paper (the printed page is narrower than the lg breakpoint) */}
+      <div className="flex flex-col lg:flex-row print:flex-row gap-2">
         {/* Left Panel: Time Code Summary */}
         <div className="flex-1 border rounded-lg overflow-x-auto">
           <Table>
@@ -133,7 +135,7 @@ export function AttendanceManagementReport({ data, loading }: AttendanceManageme
         </div>
 
         {/* Right Panel: Day-of-Week Breakdown */}
-        <div className="w-full lg:w-64 border rounded-lg">
+        <div className="w-full lg:w-64 print:w-48 border rounded-lg">
           <Table>
             <TableHeader>
               <TableRow>

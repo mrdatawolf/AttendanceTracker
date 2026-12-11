@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/spinner';
 import { HelpArea } from '@/components/help-area';
 import { Eye, EyeOff } from 'lucide-react';
+import { useAuth } from '@/lib/auth-context';
 
 interface Employee {
   id: number;
@@ -97,8 +98,15 @@ export function ReportFilters({
   // Visible groups exclude "Employees" from the filter dropdown (still selectable via "All Groups")
   const visibleGroups = groups.filter(g => g.name !== 'Employees');
 
+  // The user's own linked employee is listed under every group, since a manager's
+  // employee record often lives in a different group than the one they manage
+  const { user } = useAuth();
   const filteredEmployees = (selectedInactive ? inactiveEmployees : employees)
-    .filter(e => selectedGroupId === 'all' || e.group_id?.toString() === selectedGroupId);
+    .filter(e =>
+      selectedGroupId === 'all' ||
+      e.group_id?.toString() === selectedGroupId ||
+      (!selectedInactive && !!user?.employee_id && e.id === user.employee_id)
+    );
 
   return (
     <HelpArea helpId="report-filters" bubblePosition="bottom">

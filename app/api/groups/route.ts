@@ -6,6 +6,7 @@ import {
 } from '@/lib/queries-auth';
 import { getAuthUser, getClientIP, getUserAgent } from '@/lib/middleware/auth';
 import { logAudit } from '@/lib/queries-auth';
+import { getReportScope } from '@/lib/report-scope';
 
 export async function GET(request: NextRequest) {
   try {
@@ -30,6 +31,16 @@ export async function GET(request: NextRequest) {
       }
     } else {
       const groups = await getAllGroups();
+
+      // ?readable=1: only the groups this user may see in reports/attendance
+      // (admins get everything; managers their readable groups; employees none)
+      if (searchParams.get('readable') === '1') {
+        const scope = await getReportScope(authUser);
+        if (!scope.all) {
+          return NextResponse.json(groups.filter(g => scope.groupIds.includes(Number(g.id))));
+        }
+      }
+
       return NextResponse.json(groups);
     }
   } catch (error) {

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/middleware/auth';
-import { getUserReadableGroups, isSuperuser } from '@/lib/queries-auth';
 import { db } from '@/lib/db-sqlite';
-import { getBrandFeatures, isGlobalReadAccessEnabled } from '@/lib/brand-features';
+import { getReportScope, reportScopeSql } from '@/lib/report-scope';
 
 export async function GET(request: NextRequest) {
   try {
@@ -32,13 +31,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Start date and end date are required' }, { status: 400 });
     }
 
-    // Check if user is superuser or has global read access
-    const userIsSuperuser = await isSuperuser(authUser.id)
-      || authUser.group?.is_master === 1
-      || authUser.group?.can_view_all === 1
-      || authUser.role?.can_access_all_groups === 1;
-    const brandFeatures = await getBrandFeatures();
-    const globalRead = isGlobalReadAccessEnabled(brandFeatures);
+    // Admins see everyone; managers their readable groups; employees only themselves
+    const scope = await getReportScope(authUser);
 
     // Build query with permission filtering
     let sql = `
@@ -56,23 +50,9 @@ export async function GET(request: NextRequest) {
 
     const args: any[] = [startDate, endDate, showInactive ? 0 : 1];
 
-    // Filter by user's readable groups if not superuser and global read not enabled
-    if (!userIsSuperuser && !globalRead) {
-      const readableGroupIds = await getUserReadableGroups(authUser.id);
-      // Always include user's own group
-      if (authUser.group_id && !readableGroupIds.includes(authUser.group_id)) {
-        readableGroupIds.push(authUser.group_id);
-      }
-
-      if (readableGroupIds.length > 0) {
-        const placeholders = readableGroupIds.map(() => '?').join(', ');
-        sql += ` AND (e.group_id IS NULL OR e.group_id IN (${placeholders}))`;
-        args.push(...readableGroupIds);
-      } else {
-        // User has no readable groups - only show employees without a group
-        sql += ' AND e.group_id IS NULL';
-      }
-    }
+    const scoped = reportScopeSql(scope, 'e');
+    sql += scoped.sql;
+    args.push(...scoped.args);
 
     if (employeeId !== 'all') {
       sql += ' AND te.employee_id = ?';
@@ -80,8 +60,15 @@ export async function GET(request: NextRequest) {
     }
 
     if (groupId !== 'all') {
-      sql += ' AND e.group_id = ?';
-      args.push(parseInt(groupId));
+      // The user's own linked employee stays in every group view (a manager's
+      // employee record often lives in a different group than the one they manage)
+      if (authUser.employee_id) {
+        sql += ' AND (e.group_id = ? OR e.id = ?)';
+        args.push(parseInt(groupId), authUser.employee_id);
+      } else {
+        sql += ' AND e.group_id = ?';
+        args.push(parseInt(groupId));
+      }
     }
 
     if (timeCode !== 'all') {
