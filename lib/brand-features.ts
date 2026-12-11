@@ -129,6 +129,8 @@ export interface BrandFeatures {
     attendanceManagement?: {
       enabled: boolean;
       timeCodeOrder?: string[];  // Display order for summary rows (time code strings). Unlisted codes appear at the end.
+      hoursPerDay?: number;      // Hours in one day for the "Days Used" column (default 8)
+      occurrenceCodes?: string[]; // Codes shown in hours only, never converted to days (e.g. LA, LE)
     };
     bulkEntry?: BulkEntryConfig;
     attendanceYearLayout?: 'table' | 'calendar';  // Year view layout: 'table' (default 12x31 grid) or 'calendar' (12 month cards)

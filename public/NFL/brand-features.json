@@ -22,7 +22,9 @@
     },
     "attendanceManagement": {
       "enabled": true,
-      "timeCodeOrder": ["VAC", "FLH", "PSL", "SUP", "PER", "LA", "LE", "HOL", "BRP", "BRU", "JD", "VTO", "FMLA", "WC"]
+      "timeCodeOrder": ["VAC", "FLH", "PSL", "SUP", "PER", "LA", "LE", "HOL", "BRP", "BRU", "JD", "VTO", "FMLA", "WC"],
+      "hoursPerDay": 8,
+      "occurrenceCodes": ["LA", "LE"]
     },
     "accrualCalculations": {
       "enabled": true,

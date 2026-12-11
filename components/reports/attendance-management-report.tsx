@@ -3,13 +3,18 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Spinner } from '@/components/spinner';
 
-interface SummaryRow {
+export interface SummaryRow {
   timeCode: string;
   description: string;
-  days: number;
-  hoursUsed: number;
-  hoursAvail: number | string | null;
+  totalHours: number | null;      // Allowance for the benefit year containing the End Date
+  hoursUsed: number;              // Benefit year through End Date (rows with a total) or the selected dates
+  daysUsed: number;               // hoursUsed / hoursPerDay: the same time, in days
+  occurrences: number;            // Number of entries
+  countsOccurrences: boolean;     // Hours only, no days (e.g. Late Arrival)
+  hoursAvail: number | null;      // totalHours - hoursUsed
+  availText: string | null;       // e.g. "Check ADP" when the balance lives elsewhere
   usageLimit: number | null;
+  usagePeriod: { startDate: string; endDate: string };
 }
 
 export interface AttendanceManagementData {
@@ -20,6 +25,8 @@ export interface AttendanceManagementData {
     endDate: string;
   };
   summary: SummaryRow[];
+  hoursPerDay: number;
+  balanceThresholds: { warning: number; critical: number };
   dayOfWeekBreakdown: Record<string, number>;
   details: Array<{
     date: string;
@@ -38,6 +45,30 @@ interface AttendanceManagementReportProps {
 function formatDate(dateStr: string): string {
   const [year, month, day] = dateStr.split('-');
   return `${parseInt(month)}/${parseInt(day)}/${year}`;
+}
+
+/** Hours/days without trailing zeros: 40, 1.5, 0.25 */
+export function formatAmount(n: number): string {
+  return String(Math.round(n * 100) / 100);
+}
+
+/** Hours with the same time in days alongside, lighter: "40 (5)". Days are hours / hoursPerDay. */
+function HoursDays({ hours, hoursPerDay, muted = true }: { hours: number; hoursPerDay: number; muted?: boolean }) {
+  return (
+    <>
+      {formatAmount(hours)}
+      <span className={muted ? 'text-muted-foreground' : undefined}> ({formatAmount(hours / hoursPerDay)})</span>
+    </>
+  );
+}
+
+function availClass(row: SummaryRow, thresholds: { warning: number; critical: number }): string {
+  if (row.hoursAvail == null || !row.totalHours) return '';
+  if (row.hoursAvail < 0) return 'text-red-600 dark:text-red-400 font-semibold';
+  const ratio = row.hoursUsed / row.totalHours;
+  if (ratio >= thresholds.critical) return 'text-red-600 dark:text-red-400 font-semibold';
+  if (ratio >= thresholds.warning) return 'text-amber-600 dark:text-amber-400 font-semibold';
+  return '';
 }
 
 export function AttendanceManagementReport({ data, loading }: AttendanceManagementReportProps) {
@@ -99,9 +130,14 @@ export function AttendanceManagementReport({ data, loading }: AttendanceManageme
             <TableHeader>
               <TableRow>
                 <TableHead className="min-w-[150px]"></TableHead>
-                <TableHead className="text-center">Days</TableHead>
-                <TableHead className="text-center">Hrs Used</TableHead>
-                <TableHead className="text-center">Hrs Avail</TableHead>
+                <TableHead className="text-center">Total Hrs (Days)</TableHead>
+                <TableHead className="text-center leading-tight">
+                  Hrs Used (Days)
+                  <div className="text-[10px] font-normal text-muted-foreground">
+                    ({formatAmount(data.hoursPerDay)} hrs = 1 day)
+                  </div>
+                </TableHead>
+                <TableHead className="text-center">Hrs Avail (Days)</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -109,29 +145,49 @@ export function AttendanceManagementReport({ data, loading }: AttendanceManageme
                 <TableRow key={row.timeCode}>
                   <TableCell className="font-medium">{row.description}</TableCell>
                   <TableCell className="text-center">
-                    {row.days > 0 ? row.days : ''}
+                    {row.totalHours != null && (
+                      <HoursDays hours={row.totalHours} hoursPerDay={data.hoursPerDay} />
+                    )}
                   </TableCell>
-                  <TableCell className="text-center">
-                    {row.hoursUsed > 0 ? row.hoursUsed.toFixed(2) : ''}
+                  <TableCell
+                    className="text-center"
+                    title={`${formatDate(row.usagePeriod.startDate)} – ${formatDate(row.usagePeriod.endDate)}`}
+                  >
+                    {row.countsOccurrences ? (
+                      // Hours-only codes (e.g. Late Arrival): hours late, no day conversion
+                      row.hoursUsed > 0 && formatAmount(row.hoursUsed)
+                    ) : (
+                      row.hoursUsed > 0 && <HoursDays hours={row.hoursUsed} hoursPerDay={data.hoursPerDay} />
+                    )}
                   </TableCell>
-                  <TableCell className="text-center">
-                    {row.hoursAvail != null
-                      ? typeof row.hoursAvail === 'string'
-                        ? (<>
-                            <div>{row.hoursAvail}</div>
-                            {row.usageLimit != null && (
-                              <div className="text-xs text-muted-foreground">
-                                {row.hoursUsed}h / {row.usageLimit}h
-                              </div>
-                            )}
-                          </>)
-                        : row.hoursAvail.toFixed(2)
-                      : ''}
+                  <TableCell className={`text-center ${availClass(row, data.balanceThresholds)}`}>
+                    {row.availText ? (
+                      <>
+                        <div>{row.availText}</div>
+                        {row.usageLimit != null && (
+                          <div className="text-xs text-muted-foreground">
+                            {formatAmount(row.hoursUsed)}h / {row.usageLimit}h
+                          </div>
+                        )}
+                      </>
+                    ) : row.hoursAvail != null ? (
+                      // When flagged amber/red, the days take the warning colour too
+                      <HoursDays
+                        hours={row.hoursAvail}
+                        hoursPerDay={data.hoursPerDay}
+                        muted={!availClass(row, data.balanceThresholds)}
+                      />
+                    ) : null}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+          <p className="px-3 py-1.5 text-xs text-muted-foreground border-t">
+            The number in (parentheses) is the same time shown in days, not extra time.
+            Rows with a Total show the balance as of {formatDate(data.header.endDate)} for
+            the benefit year containing that date; other rows cover the selected dates.
+          </p>
         </div>
 
         {/* Right Panel: Day-of-Week Breakdown */}
@@ -164,9 +220,9 @@ export function AttendanceManagementReport({ data, loading }: AttendanceManageme
         </div>
       </div>
 
-      {/* Detail Table */}
+      {/* Detail Table: starts on a new printed page so long notes don't split the summary */}
       {data.details.length > 0 && (
-        <div className="border rounded-lg overflow-x-auto">
+        <div className="border rounded-lg overflow-x-auto print:overflow-visible print:break-before-page">
           <Table>
             <TableHeader>
               <TableRow>

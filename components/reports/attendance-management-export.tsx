@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { HelpArea } from '@/components/help-area';
-import type { AttendanceManagementData } from './attendance-management-report';
+import { formatAmount, type AttendanceManagementData } from './attendance-management-report';
 
 interface AttendanceManagementExportProps {
   data: AttendanceManagementData | null;
@@ -38,14 +38,20 @@ export function AttendanceManagementExport({
 
     // Summary section
     lines.push('TIME CODE SUMMARY');
-    lines.push('Time Code,Description,Days,Hrs Used,Hrs Avail');
+    lines.push(`Days = hours / ${formatAmount(data.hoursPerDay)} (${formatAmount(data.hoursPerDay)} hrs = 1 day)`);
+    lines.push('Time Code,Description,Total Hrs,Total Days,Hrs Used,Days Used,Hrs Avail,Days Avail,Usage Period');
+    const days = (h: number) => formatAmount(h / data.hoursPerDay);
     for (const row of data.summary) {
       lines.push([
         escapeCsv(row.timeCode),
         escapeCsv(row.description),
-        row.days > 0 ? String(row.days) : '',
-        row.hoursUsed > 0 ? row.hoursUsed.toFixed(2) : '',
-        row.hoursAvail != null ? escapeCsv(typeof row.hoursAvail === 'string' ? row.hoursAvail : row.hoursAvail.toFixed(2)) : '',
+        row.totalHours != null ? formatAmount(row.totalHours) : '',
+        row.totalHours != null ? days(row.totalHours) : '',
+        row.hoursUsed > 0 ? formatAmount(row.hoursUsed) : '',
+        !row.countsOccurrences && row.hoursUsed > 0 ? days(row.hoursUsed) : '',
+        row.availText ? escapeCsv(row.availText) : row.hoursAvail != null ? formatAmount(row.hoursAvail) : '',
+        !row.availText && row.hoursAvail != null ? days(row.hoursAvail) : '',
+        `${row.usagePeriod.startDate} to ${row.usagePeriod.endDate}`,
       ].join(','));
     }
     lines.push('');

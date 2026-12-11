@@ -3,14 +3,28 @@ import { getAuthUser } from '@/lib/middleware/auth';
 import { getGroupById } from '@/lib/queries-auth';
 import { reportScopeIncludes, getReportScope } from '@/lib/report-scope';
 import { db } from '@/lib/db-sqlite';
-import { getBrandFeatures } from '@/lib/brand-features';
+import { getBrandFeatures, getLeaveBalanceSummaryConfig } from '@/lib/brand-features';
 import { getBrandTimeCodes } from '@/lib/brand-time-codes';
-import { calculateAccrual, type AccrualRule } from '@/lib/accrual-calculations';
+import { calculateAccrual, type AccrualResult, type AccrualRule } from '@/lib/accrual-calculations';
 import { getEmployeeAccrualRules } from '@/lib/employee-accrual-rules';
 
 export const dynamic = 'force-dynamic';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DEFAULT_HOURS_PER_DAY = 8;
+
+function toDateString(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** The benefit year an accrual result was calculated for, if the rule has one. */
+function getAccrualWindow(result: AccrualResult): { startDate: string; endDate: string } | null {
+  const tiered = result.tieredSeniorityDetails;
+  if (tiered) return { startDate: toDateString(tiered.periodStart), endDate: toDateString(tiered.periodEnd) };
+  const grant = result.annualGrantDetails;
+  if (grant) return { startDate: toDateString(grant.benefitYearStart), endDate: toDateString(grant.benefitYearEnd) };
+  return null;
+}
 
 // Salaried employees get a calculated PSL balance instead of "Check ADP" — see
 // is_salaried_psl on the employees table and Phase NFL-3.
@@ -100,8 +114,11 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Parallelize independent queries
-    const year = new Date(startDate).getFullYear();
+    // Balances are "as of the End Date": the allowance and its benefit year are the
+    // ones containing the End Date. If the range spans two benefit years, only the
+    // later one counts.
+    const asOfDate = new Date(endDate + 'T00:00:00');
+    const year = asOfDate.getFullYear();
     const [groupResult, allocResult, entriesResult, employeeAccrualRuleRows] = await Promise.all([
       employee.group_id ? getGroupById(employee.group_id) : Promise.resolve(null),
       db.execute({
@@ -132,12 +149,9 @@ export async function GET(request: NextRequest) {
     const accrualCalc = brandFeatures?.features?.accrualCalculations as any;
     const accrualRules = accrualCalc?.enabled ? (accrualCalc.rules || {}) : {};
     const allocations = new Map<string, number>();
-    const asOfDate = new Date();
+    // Benefit year (start) per code; codes without one use the calendar year of the End Date
+    const balanceWindowStart = new Map<string, string>();
     for (const tc of activeTimeCodes) {
-      if (allocOverrides.has(tc.code)) {
-        allocations.set(tc.code, allocOverrides.get(tc.code)!);
-        continue;
-      }
       const accrualRule = employeeAccrualRules.get(tc.code) || accrualRules[tc.code];
       if (accrualRule && employee.date_of_hire) {
         // Rules that reset on rehire (e.g. floating holiday) anchor to the
@@ -147,6 +161,13 @@ export async function GET(request: NextRequest) {
           : employee.date_of_hire;
         const result = calculateAccrual(anchorDate, year, asOfDate, accrualRule as AccrualRule, employee.employment_type ?? undefined);
         allocations.set(tc.code, result.accruedHours);
+        // Benefit year applies even when the amount is manually overridden below
+        const window = getAccrualWindow(result);
+        if (window) balanceWindowStart.set(tc.code, window.startDate);
+      }
+      // A manually entered allowance wins over the calculated amount
+      if (allocOverrides.has(tc.code)) {
+        allocations.set(tc.code, allocOverrides.get(tc.code)!);
       }
     }
     const entries = entriesResult.rows as unknown as Array<{
@@ -156,44 +177,68 @@ export async function GET(request: NextRequest) {
       notes: string | null;
     }>;
 
-    // Build summary: for each brand time code, count entries and sum hours
-    const summaryMap = new Map<string, { days: number; hoursUsed: number }>();
-    for (const tc of activeTimeCodes) {
-      summaryMap.set(tc.code, { days: 0, hoursUsed: 0 });
-    }
-    for (const entry of entries) {
-      const existing = summaryMap.get(entry.time_code);
-      if (existing) {
-        existing.days += 1;
-        existing.hoursUsed += entry.hours;
-      }
-    }
-
+    const amConfig = brandFeatures.features.attendanceManagement;
+    const hoursPerDay = amConfig?.hoursPerDay && amConfig.hoursPerDay > 0 ? amConfig.hoursPerDay : DEFAULT_HOURS_PER_DAY;
+    const occurrenceCodes = new Set(amConfig?.occurrenceCodes ?? []);
     const specialAvailability = getSpecialAvailability(brandFeatures, !!employee.is_salaried_psl);
 
-    const summary = activeTimeCodes.map(tc => {
-      const stats = summaryMap.get(tc.code) || { days: 0, hoursUsed: 0 };
+    // Usage within the selected dates (also feeds the weekday panel and detail list)
+    const rangeUsage = new Map<string, { occurrences: number; hours: number }>();
+    for (const entry of entries) {
+      const u = rangeUsage.get(entry.time_code) ?? { occurrences: 0, hours: 0 };
+      u.occurrences += 1;
+      u.hours += Number(entry.hours) || 0;
+      rangeUsage.set(entry.time_code, u);
+    }
 
-      // Determine hours available
-      let hoursAvail: number | string | null = null;
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+
+    const summary = await Promise.all(activeTimeCodes.map(async tc => {
       const special = specialAvailability[tc.code];
-      if (special) {
-        hoursAvail = special.text;
-      } else if (allocations.has(tc.code)) {
-        hoursAvail = allocations.get(tc.code)!;
-      } else if (tc.default_allocation != null) {
-        hoursAvail = tc.default_allocation;
+      const totalHours: number | null = special
+        ? null
+        : allocations.has(tc.code)
+          ? allocations.get(tc.code)!
+          : tc.default_allocation ?? null;
+
+      // Codes with an allowance: usage from the start of the benefit year that
+      // contains the End Date, through the End Date. Others: the selected dates.
+      let hoursUsed: number;
+      let occurrences: number;
+      let usagePeriod: { startDate: string; endDate: string };
+      if (totalHours !== null) {
+        const windowStart = balanceWindowStart.get(tc.code) ?? `${year}-01-01`;
+        usagePeriod = { startDate: windowStart, endDate };
+        const usage = await db.execute({
+          sql: `SELECT COUNT(*) AS occurrences, COALESCE(SUM(hours), 0) AS hours
+                FROM attendance_entries
+                WHERE employee_id = ? AND time_code = ? AND entry_date >= ? AND entry_date <= ?`,
+          args: [empId, tc.code, windowStart, endDate],
+        });
+        const row = usage.rows[0] as any;
+        hoursUsed = Number(row?.hours || 0);
+        occurrences = Number(row?.occurrences || 0);
+      } else {
+        usagePeriod = { startDate, endDate };
+        const u = rangeUsage.get(tc.code);
+        hoursUsed = u?.hours ?? 0;
+        occurrences = u?.occurrences ?? 0;
       }
 
       return {
         timeCode: tc.code,
         description: tc.description,
-        days: stats.days,
-        hoursUsed: stats.hoursUsed,
-        hoursAvail,
+        totalHours,
+        hoursUsed: round2(hoursUsed),
+        daysUsed: round2(hoursUsed / hoursPerDay),
+        occurrences,
+        countsOccurrences: occurrenceCodes.has(tc.code),
+        hoursAvail: totalHours !== null ? round2(totalHours - hoursUsed) : null,
+        availText: special?.text ?? null,
         usageLimit: special?.usageLimit ?? null,
+        usagePeriod,
       };
-    });
+    }));
 
     // Build day-of-week breakdown
     const dayOfWeekBreakdown: Record<string, number> = {
@@ -235,6 +280,11 @@ export async function GET(request: NextRequest) {
         endDate,
       },
       summary,
+      hoursPerDay,
+      balanceThresholds: (() => {
+        const c = getLeaveBalanceSummaryConfig(brandFeatures);
+        return { warning: c.warningThreshold, critical: c.criticalThreshold };
+      })(),
       dayOfWeekBreakdown,
       details,
     });
