@@ -281,6 +281,23 @@ RequestExecutionLevel user
 
 ; Installer Section
 Section "Install"
+  ; The old server must be stopped: Windows won't delete node.exe while it is running
+  checkRunning:
+  Delete "$INSTDIR\\node\\node.exe"
+  IfFileExists "$INSTDIR\\node\\node.exe" 0 serverStopped
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Attendance Server is still running. Close its window, then click Retry." /SD IDCANCEL IDRETRY checkRunning
+    Abort "Attendance Server is still running."
+  serverStopped:
+
+  ; Remove the previous build. Next.js saves rendered pages in .next\\server\\route-cache
+  ; at runtime, and keeps serving those old pages if they survive an upgrade.
+  ; Only .next is removed: databases and data-path.json in server\\ must be kept.
+  RMDir /r "$INSTDIR\\server\\.next"
+  IfFileExists "$INSTDIR\\server\\.next\\*.*" 0 oldBuildRemoved
+    MessageBox MB_OK|MB_ICONSTOP "Could not remove the previous version from $INSTDIR\\server\\.next. Close any program using that folder and run this installer again." /SD IDOK
+    Abort "Could not remove the previous version."
+  oldBuildRemoved:
+
   SetOutPath "$INSTDIR"
 
   ; Copy all files
