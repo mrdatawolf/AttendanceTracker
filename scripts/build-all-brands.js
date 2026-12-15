@@ -56,45 +56,6 @@ function cleanBuildDirs() {
   });
 }
 
-// Get package version for exe naming
-function getPackageVersion() {
-  const packageJson = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
-  return packageJson.version;
-}
-
-// Find and copy the exe to distribute folder with brand name
-function copyExeToDistribute(brandName) {
-  const distElectronDir = path.join(ROOT_DIR, 'dist-electron');
-
-  if (!fs.existsSync(distElectronDir)) {
-    console.log(`  ⚠ dist-electron not found, skipping exe copy`);
-    return false;
-  }
-
-  // Find the Setup exe file
-  const files = fs.readdirSync(distElectronDir);
-  const setupExe = files.find(f => f.endsWith('.exe') && f.includes('Setup'));
-
-  if (!setupExe) {
-    console.log(`  ⚠ No Setup exe found in dist-electron`);
-    return false;
-  }
-
-  // Create distribute directory if needed
-  if (!fs.existsSync(DISTRIBUTE_DIR)) {
-    fs.mkdirSync(DISTRIBUTE_DIR, { recursive: true });
-  }
-
-  const version = getPackageVersion();
-  const srcPath = path.join(distElectronDir, setupExe);
-  const destFileName = `Attendance-Management-${brandName}-${version}-Setup.exe`;
-  const destPath = path.join(DISTRIBUTE_DIR, destFileName);
-
-  fs.copyFileSync(srcPath, destPath);
-  console.log(`  ✓ Copied: ${destFileName}`);
-  return true;
-}
-
 // Run the build pipeline for a brand (without select-brand prompt)
 function runBuildForBrand() {
   // Run each step individually since build:all includes select-brand which prompts
@@ -144,9 +105,9 @@ async function main() {
       console.log('\nRunning build pipeline...\n');
       runBuildForBrand();
 
-      // Step 4: Copy exe to distribute folder
+      // Step 4: Copy client and server exes to distribute folder
       console.log('\nCopying exe to distribute/...');
-      copyExeToDistribute(brand);
+      execSync('node scripts/copy-to-distribute.js', { stdio: 'inherit', cwd: ROOT_DIR });
 
       successCount++;
       built.push(brand);

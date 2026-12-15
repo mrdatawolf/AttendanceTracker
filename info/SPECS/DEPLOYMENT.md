@@ -83,6 +83,12 @@ This will:
 **Output:**
 - `dist-server/` - Standalone Node.js server
 - `dist-electron/` - Electron desktop application and installers
+- `distribute/Attendance-Management-{brand}-{version}-Setup.exe` - Client installer
+- `distribute/Attendance-Server-{brand}-{version}-Setup.exe` - Server installer
+
+Installers target Windows. Building on Linux needs `unzip` and `nsis` (`sudo apt install nsis unzip`) and network access, because the Windows Node.js runtime and database driver are downloaded during the build.
+
+**Client and server must both be updated.** A client pointed at a remote server displays whatever that server is running, so new features don't appear until the server is upgraded.
 
 ### Build All Brands Automatically
 

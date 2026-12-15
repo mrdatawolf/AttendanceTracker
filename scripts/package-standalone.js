@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { ensureWindowsNatives } = require('./ensure-windows-natives');
 
 console.log('Packaging standalone server for distribution...');
 
@@ -35,6 +36,9 @@ const EXCLUDE_FILES = [
   'prn',   // Windows reserved device name
   'aux',   // Windows reserved device name
 ];
+
+// Both installers are built from the standalone output, so add Windows binaries there first
+ensureWindowsNatives(standaloneDir);
 
 // Create dist-server directory if it doesn't exist
 if (!fs.existsSync(distDir)) {

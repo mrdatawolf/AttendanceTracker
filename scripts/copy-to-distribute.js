@@ -1,9 +1,8 @@
 /**
  * Copy to Distribute
  *
- * Copies the built exe files to distribution folders with brand-specific names.
- * - Client setup → distribute/
- * - Server setup → distribute_server/
+ * Copies the built client and server setup exe files to distribute/ with
+ * brand-specific names. Fails if either one is missing.
  *
  * Used as the final step of build:all to collect distribution artifacts.
  */
@@ -14,7 +13,6 @@ const path = require('path');
 const ROOT_DIR = path.join(__dirname, '..');
 const DIST_ELECTRON_DIR = path.join(ROOT_DIR, 'dist-electron');
 const DISTRIBUTE_DIR = path.join(ROOT_DIR, 'distribute');
-const DISTRIBUTE_SERVER_DIR = path.join(ROOT_DIR, 'distribute_server');
 const BRAND_SELECTION_FILE = path.join(ROOT_DIR, 'lib', 'brand-selection.json');
 
 // Get current brand from selection file
@@ -47,8 +45,8 @@ function main() {
   console.log('');
 
   if (!fs.existsSync(DIST_ELECTRON_DIR)) {
-    console.log('⚠ dist-electron not found, nothing to copy');
-    return;
+    console.error('✗ dist-electron not found, nothing to copy');
+    process.exit(1);
   }
 
   const files = fs.readdirSync(DIST_ELECTRON_DIR);
@@ -70,27 +68,28 @@ function main() {
     console.log(`✓ Client: ${destFileName}`);
     console.log(`  → ${DISTRIBUTE_DIR}`);
   } else {
-    console.log('⚠ No client Setup exe found in dist-electron');
+    console.error('✗ No client Setup exe found in dist-electron');
+    process.exitCode = 1;
   }
 
   // Find and copy server Setup exe (contains "Server")
   const serverSetupExe = files.find(f => f.endsWith('.exe') && f.includes('Server') && f.includes('Setup'));
 
   if (serverSetupExe) {
-    // Create distribute_server directory if needed
-    if (!fs.existsSync(DISTRIBUTE_SERVER_DIR)) {
-      fs.mkdirSync(DISTRIBUTE_SERVER_DIR, { recursive: true });
+    if (!fs.existsSync(DISTRIBUTE_DIR)) {
+      fs.mkdirSync(DISTRIBUTE_DIR, { recursive: true });
     }
 
     const srcPath = path.join(DIST_ELECTRON_DIR, serverSetupExe);
     const destFileName = `Attendance-Server-${brand}-${version}-Setup.exe`;
-    const destPath = path.join(DISTRIBUTE_SERVER_DIR, destFileName);
+    const destPath = path.join(DISTRIBUTE_DIR, destFileName);
 
     fs.copyFileSync(srcPath, destPath);
     console.log(`✓ Server: ${destFileName}`);
-    console.log(`  → ${DISTRIBUTE_SERVER_DIR}`);
+    console.log(`  → ${DISTRIBUTE_DIR}`);
   } else {
-    console.log('⚠ No server Setup exe found in dist-electron');
+    console.error('✗ No server Setup exe found in dist-electron');
+    process.exitCode = 1;
   }
 
   console.log('');
