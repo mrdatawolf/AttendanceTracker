@@ -18,15 +18,17 @@ interface DatePickerProps {
   setDate: (date?: Date) => void;
   invalid?: boolean;
   className?: string;
+  disabled?: boolean;
 }
 
-export function DatePicker({ date, setDate, invalid, className }: DatePickerProps) {
+export function DatePicker({ date, setDate, invalid, className, disabled }: DatePickerProps) {
   const currentYear = new Date().getFullYear();
   return (
     <Popover>
       <PopoverTrigger asChild>
         <Button
           variant={"outline"}
+          disabled={disabled}
           className={cn(
             "w-[280px] justify-start text-left font-normal whitespace-nowrap",
             !date && "text-muted-foreground",

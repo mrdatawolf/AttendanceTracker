@@ -496,6 +496,7 @@ export const openApiSpec = {
         tags: ['Reports'],
         summary: 'Attendance management report (occurrences/points)',
         parameters: [
+          { name: 'view', in: 'query', schema: { type: 'string', enum: ['rolling12'] }, description: 'rolling12: the 12 months ending on endDate, split at the benefit year reset. startDate is ignored.' },
           { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date' } },
           { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' } },
           { name: 'employeeId', in: 'query', schema: { type: 'integer' } },

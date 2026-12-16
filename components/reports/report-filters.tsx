@@ -3,10 +3,13 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Spinner } from '@/components/spinner';
 import { HelpArea } from '@/components/help-area';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { formatDateStr, parseDateStr } from '@/lib/date-helpers';
+import { getRollingWindowStart } from '@/lib/rolling-period';
 
 interface Employee {
   id: number;
@@ -49,6 +52,8 @@ interface ReportFiltersProps {
   actionButtons?: React.ReactNode;
   hideTimeCode?: boolean;
   requireEmployee?: boolean;
+  rolling12?: boolean;
+  onRolling12Change?: (value: boolean) => void;  // Shows the "12 Month Rolling" switch
 }
 
 export function ReportFilters({
@@ -74,8 +79,14 @@ export function ReportFilters({
   actionButtons,
   hideTimeCode,
   requireEmployee,
+  rolling12 = false,
+  onRolling12Change,
 }: ReportFiltersProps) {
-  const dateRangeInvalid = !!(startDate && endDate && startDate > endDate);
+  // 12 Month Rolling: the start date follows the end date, so it and the presets are locked
+  const shownStartDate = rolling12
+    ? endDate && parseDateStr(getRollingWindowStart(formatDateStr(endDate)))
+    : startDate;
+  const dateRangeInvalid = !rolling12 && !!(startDate && endDate && startDate > endDate);
 
   const today = new Date();
   const ytdStart = new Date(today.getFullYear(), 0, 1);
@@ -196,7 +207,7 @@ export function ReportFilters({
 
         <div className="flex flex-col min-w-[190px] gap-1.5">
           <label className="text-sm font-medium">Start Date</label>
-          <DatePicker date={startDate} setDate={onStartDateChange} invalid={dateRangeInvalid} className="w-[190px]" />
+          <DatePicker date={shownStartDate} setDate={onStartDateChange} invalid={dateRangeInvalid} disabled={rolling12} className="w-[190px]" />
         </div>
 
         <div className="flex flex-col min-w-[190px] gap-1.5">
@@ -208,7 +219,8 @@ export function ReportFilters({
           <label className="text-sm invisible select-none">Presets</label>
           <div className="flex gap-1">
             <Button
-              variant={isYtdActive ? 'default' : 'outline'}
+              variant={!rolling12 && isYtdActive ? 'default' : 'outline'}
+              disabled={rolling12}
               size="sm"
               className="h-9 text-sm px-3"
               onClick={() => {
@@ -221,7 +233,8 @@ export function ReportFilters({
               YTD
             </Button>
             <Button
-              variant={isVacActive ? 'default' : 'outline'}
+              variant={!rolling12 && isVacActive ? 'default' : 'outline'}
+              disabled={rolling12}
               size="sm"
               className="h-9 text-sm px-3"
               onClick={() => {
@@ -233,7 +246,8 @@ export function ReportFilters({
               VYC
             </Button>
             <Button
-              variant={isVacPrevActive ? 'default' : 'outline'}
+              variant={!rolling12 && isVacPrevActive ? 'default' : 'outline'}
+              disabled={rolling12}
               size="sm"
               className="h-9 text-sm px-3"
               onClick={() => {
@@ -247,8 +261,22 @@ export function ReportFilters({
           </div>
         </div>
 
+        {onRolling12Change && (
+          <div className="flex items-center gap-2 h-9">
+            <Switch
+              id="rolling-12-month"
+              checked={rolling12}
+              onCheckedChange={onRolling12Change}
+              disabled={loading}
+            />
+            <label htmlFor="rolling-12-month" className="text-sm font-medium whitespace-nowrap">
+              12 Month Rolling
+            </label>
+          </div>
+        )}
+
         <HelpArea helpId="generate-report" bubblePosition="top" showHighlight={false}>
-          <Button onClick={onGenerate} disabled={loading || dateRangeInvalid || (requireEmployee && (!selectedEmployeeId || selectedEmployeeId === 'all'))}>
+          <Button onClick={onGenerate} disabled={loading || dateRangeInvalid || (rolling12 && !endDate) || (requireEmployee && (!selectedEmployeeId || selectedEmployeeId === 'all'))}>
             {loading ? <Spinner /> : 'Generate Report'}
           </Button>
         </HelpArea>

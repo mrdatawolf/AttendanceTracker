@@ -94,6 +94,8 @@ A one-employee summary sheet for reviews or HR files:
 - a day-of-week breakdown, useful for spotting patterns such as frequent Monday absences
 - the detailed entries for the chosen date range
 
+Turn on **12 Month Rolling** to see the 12 months ending on the End Date instead. Used time is split at the benefit year reset, with a 12-month total at the end of each row. Only time used since the reset counts against the available balance.
+
 ---
 
 ## Employees

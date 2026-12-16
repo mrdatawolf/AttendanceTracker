@@ -134,6 +134,9 @@ export default function ReportsPage() {
   // Attendance Management Report state
   const [attendanceManagementData, setAttendanceManagementData] = useState<AttendanceManagementData | null>(null);
 
+  // 12 Month Rolling view of the Attendance Management report (off by default)
+  const [rolling12, setRolling12] = useState(false);
+
   // Vacation Transparency Report state
   const [vacationTransparencyData, setVacationTransparencyData] = useState<VacationTransparencyData | null>(null);
 
@@ -192,6 +195,7 @@ export default function ReportsPage() {
       setStartDate(prevMonthStart);
       setEndDate(prevMonthEnd);
       setSelectedEmployeeId('');
+      setRolling12(false);
       setAttendanceManagementData(null);
     } else {
       // Table-based reports default to "all employees"
@@ -325,7 +329,7 @@ export default function ReportsPage() {
     }
   };
 
-  const loadAttendanceManagement = async () => {
+  const loadAttendanceManagement = async (rolling = rolling12) => {
     if (!selectedEmployeeId || selectedEmployeeId === 'all') {
       setAttendanceManagementData(null);
       return;
@@ -337,6 +341,7 @@ export default function ReportsPage() {
         startDate: formatDateForApi(startDate),
         endDate: formatDateForApi(endDate),
       });
+      if (rolling) params.set('view', 'rolling12');
       const res = await authFetch(`/api/reports/attendance-management?${params.toString()}`);
 
       if (res.status === 401) {
@@ -356,6 +361,12 @@ export default function ReportsPage() {
     } finally {
       setReportLoading(false);
     }
+  };
+
+  const handleRolling12Change = (value: boolean) => {
+    setRolling12(value);
+    // Refresh a report already on screen so it matches the switch
+    if (attendanceManagementData) loadAttendanceManagement(value);
   };
 
   const formatDateForApi = (date: Date | undefined): string => {
@@ -571,7 +582,9 @@ export default function ReportsPage() {
               onStartDateChange={setStartDate}
               endDate={endDate}
               onEndDateChange={setEndDate}
-              onGenerate={loadAttendanceManagement}
+              onGenerate={() => loadAttendanceManagement()}
+              rolling12={rolling12}
+              onRolling12Change={handleRolling12Change}
               loading={reportLoading}
               hideTimeCode={true}
               requireEmployee={true}
@@ -586,7 +599,7 @@ export default function ReportsPage() {
               }
             />
 
-            <div className="w-3/5 mx-auto space-y-2 [&_td]:py-1 [&_th]:py-1 [&_th]:h-auto print:w-full print:space-y-1 print:[&_td]:py-0.5 print:[&_th]:py-0.5 print:[&_td]:px-2 print:[&_th]:px-2">
+            <div className={`${attendanceManagementData?.rolling ? 'w-4/5' : 'w-3/5'} mx-auto space-y-2 [&_td]:py-1 [&_th]:py-1 [&_th]:h-auto print:w-full print:space-y-1 print:[&_td]:py-0.5 print:[&_th]:py-0.5 print:[&_td]:px-2 print:[&_th]:px-2`}>
               <AttendanceManagementReport
                 data={attendanceManagementData}
                 loading={reportLoading}

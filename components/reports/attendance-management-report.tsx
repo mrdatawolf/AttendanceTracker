@@ -15,6 +15,8 @@ export interface SummaryRow {
   availText: string | null;       // e.g. "Check ADP" when the balance lives elsewhere
   usageLimit: number | null;
   usagePeriod: { startDate: string; endDate: string };
+  // 12 Month Rolling view only. hoursUsed is then the time since resetDate.
+  rolling?: { priorHours: number; totalHours: number; resetDate: string };
 }
 
 export interface AttendanceManagementData {
@@ -25,6 +27,8 @@ export interface AttendanceManagementData {
     endDate: string;
   };
   summary: SummaryRow[];
+  // 12 Month Rolling view only. periods: one or two, oldest first.
+  rolling?: { resetDate: string; periods: Array<{ startDate: string; endDate: string }> };
   hoursPerDay: number;
   balanceThresholds: { warning: number; critical: number };
   dayOfWeekBreakdown: Record<string, number>;
@@ -62,6 +66,30 @@ function HoursDays({ hours, hoursPerDay, muted = true }: { hours: number; hoursP
   );
 }
 
+/** Used time: blank when zero; hours-only codes (e.g. Late Arrival) get no day conversion */
+function UsedAmount({ hours, row, hoursPerDay }: { hours: number; row: SummaryRow; hoursPerDay: number }) {
+  if (hours <= 0) return null;
+  return row.countsOccurrences ? <>{formatAmount(hours)}</> : <HoursDays hours={hours} hoursPerDay={hoursPerDay} />;
+}
+
+/**
+ * Heading for the rolling view's earlier column, or null when there is nothing to show.
+ * When only rows with their own reset date have earlier time, no single range fits.
+ */
+export function getPriorPeriodLabel(data: AttendanceManagementData): string | null {
+  if (!data.rolling) return null;
+  const { periods } = data.rolling;
+  if (periods.length > 1) return `${formatDate(periods[0].startDate)} – ${formatDate(periods[0].endDate)}`;
+  return data.summary.some(row => (row.rolling?.priorHours ?? 0) > 0) ? 'Before reset' : null;
+}
+
+/** "1/1" when the row's balance resets on a different date than the column headings show */
+export function getOwnResetLabel(row: SummaryRow, data: AttendanceManagementData): string | null {
+  if (!data.rolling || !row.rolling || row.rolling.resetDate === data.rolling.resetDate) return null;
+  const [, month, day] = row.rolling.resetDate.split('-');
+  return `${parseInt(month)}/${parseInt(day)}`;
+}
+
 function availClass(row: SummaryRow, thresholds: { warning: number; critical: number }): string {
   if (row.hoursAvail == null || !row.totalHours) return '';
   if (row.hoursAvail < 0) return 'text-red-600 dark:text-red-400 font-semibold';
@@ -89,6 +117,9 @@ export function AttendanceManagementReport({ data, loading }: AttendanceManageme
   }
 
   const dayOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const { rolling } = data;
+  const priorLabel = getPriorPeriodLabel(data);
+  const currentPeriod = rolling?.periods[rolling.periods.length - 1];
   const totalEntries = dayOrder.reduce((sum, day) => sum + (data.dayOfWeekBreakdown[day] || 0), 0);
 
   return (
@@ -125,40 +156,57 @@ export function AttendanceManagementReport({ data, loading }: AttendanceManageme
       {/* print:flex-row keeps the panels side by side on paper (the printed page is narrower than the lg breakpoint) */}
       <div className="flex flex-col lg:flex-row print:flex-row gap-2">
         {/* Left Panel: Time Code Summary */}
-        <div className="flex-1 border rounded-lg overflow-x-auto">
+        {/* The rolling view has more columns, so its print text and padding are tighter to fit a portrait page */}
+        <div className={`flex-1 border rounded-lg overflow-x-auto ${rolling ? 'print:[&_table]:text-[11px] print:[&_td]:!px-1 print:[&_th]:!px-1' : ''}`}>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="min-w-[150px]"></TableHead>
-                <TableHead className="text-center">Total Hrs (Days)</TableHead>
+                <TableHead className={rolling ? 'min-w-[190px] print:min-w-0' : 'min-w-[150px]'}></TableHead>
+                <TableHead className="text-center">Total Hrs(Days)&nbsp;*</TableHead>
+                {priorLabel && (
+                  <TableHead className="text-center leading-tight">
+                    Used Hrs(Days)&nbsp;*
+                    <div className="text-[10px] font-normal">{priorLabel}</div>
+                  </TableHead>
+                )}
                 <TableHead className="text-center leading-tight">
-                  Hrs Used (Days)
-                  <div className="text-[10px] font-normal text-muted-foreground">
-                    ({formatAmount(data.hoursPerDay)} hrs = 1 day)
-                  </div>
+                  Used Hrs(Days)&nbsp;*
+                  {currentPeriod && (
+                    <div className="text-[10px] font-normal">
+                      {formatDate(currentPeriod.startDate)} – {formatDate(currentPeriod.endDate)}
+                    </div>
+                  )}
                 </TableHead>
-                <TableHead className="text-center">Hrs Avail (Days)</TableHead>
+                <TableHead className="text-center">Avail. Hrs(Days)&nbsp;*</TableHead>
+                {rolling && (
+                  <TableHead className="text-center leading-tight bg-muted">12 Mo. Total Hrs(Days)&nbsp;*</TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.summary.map(row => (
                 <TableRow key={row.timeCode}>
-                  <TableCell className="font-medium">{row.description}</TableCell>
+                  <TableCell className="font-medium">
+                    {row.description}
+                    {getOwnResetLabel(row, data) && (
+                      <span className="text-[10px] font-normal text-muted-foreground whitespace-nowrap"> resets {getOwnResetLabel(row, data)}</span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-center">
                     {row.totalHours != null && (
                       <HoursDays hours={row.totalHours} hoursPerDay={data.hoursPerDay} />
                     )}
                   </TableCell>
+                  {priorLabel && (
+                    <TableCell className="text-center">
+                      <UsedAmount hours={row.rolling?.priorHours ?? 0} row={row} hoursPerDay={data.hoursPerDay} />
+                    </TableCell>
+                  )}
                   <TableCell
                     className="text-center"
                     title={`${formatDate(row.usagePeriod.startDate)} – ${formatDate(row.usagePeriod.endDate)}`}
                   >
-                    {row.countsOccurrences ? (
-                      // Hours-only codes (e.g. Late Arrival): hours late, no day conversion
-                      row.hoursUsed > 0 && formatAmount(row.hoursUsed)
-                    ) : (
-                      row.hoursUsed > 0 && <HoursDays hours={row.hoursUsed} hoursPerDay={data.hoursPerDay} />
-                    )}
+                    <UsedAmount hours={row.hoursUsed} row={row} hoursPerDay={data.hoursPerDay} />
                   </TableCell>
                   <TableCell className={`text-center ${availClass(row, data.balanceThresholds)}`}>
                     {row.availText ? (
@@ -179,19 +227,38 @@ export function AttendanceManagementReport({ data, loading }: AttendanceManageme
                       />
                     ) : null}
                   </TableCell>
+                  {rolling && (
+                    <TableCell className="text-center font-semibold bg-muted">
+                      <UsedAmount hours={row.rolling?.totalHours ?? 0} row={row} hoursPerDay={data.hoursPerDay} />
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
           </Table>
           <p className="px-3 py-1.5 text-xs text-muted-foreground border-t">
-            The number in (parentheses) is the same time shown in days, not extra time.
-            Rows with a Total show the balance as of {formatDate(data.header.endDate)} for
-            the benefit year containing that date; other rows cover the selected dates.
+            The number in (parentheses) is the same time shown in days, not extra time.{' '}
+            {rolling ? (
+              <>
+                Avail. is the balance as of {formatDate(data.header.endDate)}; only time used since
+                the last reset counts against it. Rows marked &ldquo;resets&rdquo; split on that date
+                instead of the one in the column heading.
+              </>
+            ) : (
+              <>
+                Rows with a Total show the balance as of {formatDate(data.header.endDate)} for
+                the benefit year containing that date; other rows cover the selected dates.
+              </>
+            )}
+            <br></br> 
+            <span className="text-[10px] font-normal text-muted-foreground">
+              * ({formatAmount(data.hoursPerDay)} hrs = 1 day)
+            </span>
           </p>
         </div>
 
         {/* Right Panel: Day-of-Week Breakdown */}
-        <div className="w-full lg:w-64 print:w-48 border rounded-lg">
+        <div className={`w-full lg:w-64 border rounded-lg ${rolling ? 'print:w-32 print:[&_table]:text-[11px] print:[&_td]:!px-1 print:[&_th]:!px-1' : 'print:w-48'}`}>
           <Table>
             <TableHeader>
               <TableRow>

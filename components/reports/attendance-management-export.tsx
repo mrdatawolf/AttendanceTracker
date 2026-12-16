@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { HelpArea } from '@/components/help-area';
-import { formatAmount, type AttendanceManagementData } from './attendance-management-report';
+import { formatAmount, getPriorPeriodLabel, type AttendanceManagementData } from './attendance-management-report';
 
 interface AttendanceManagementExportProps {
   data: AttendanceManagementData | null;
@@ -39,18 +39,31 @@ export function AttendanceManagementExport({
     // Summary section
     lines.push('TIME CODE SUMMARY');
     lines.push(`Days = hours / ${formatAmount(data.hoursPerDay)} (${formatAmount(data.hoursPerDay)} hrs = 1 day)`);
-    lines.push('Time Code,Description,Total Hrs,Total Days,Hrs Used,Days Used,Hrs Avail,Days Avail,Usage Period');
+    const priorLabel = getPriorPeriodLabel(data);
+    lines.push([
+      'Time Code,Description,Total Hrs,Total Days',
+      ...(priorLabel ? ['Hrs Used Before Reset,Days Used Before Reset'] : []),
+      data.rolling ? 'Hrs Used Since Reset,Days Used Since Reset' : 'Hrs Used,Days Used',
+      'Hrs Avail,Days Avail',
+      ...(data.rolling ? ['12 Mo. Total Hrs,12 Mo. Total Days'] : []),
+      data.rolling ? 'Since Reset Period' : 'Usage Period',
+    ].join(','));
     const days = (h: number) => formatAmount(h / data.hoursPerDay);
     for (const row of data.summary) {
+      const used = (h: number) => [
+        h > 0 ? formatAmount(h) : '',
+        !row.countsOccurrences && h > 0 ? days(h) : '',
+      ];
       lines.push([
         escapeCsv(row.timeCode),
         escapeCsv(row.description),
         row.totalHours != null ? formatAmount(row.totalHours) : '',
         row.totalHours != null ? days(row.totalHours) : '',
-        row.hoursUsed > 0 ? formatAmount(row.hoursUsed) : '',
-        !row.countsOccurrences && row.hoursUsed > 0 ? days(row.hoursUsed) : '',
+        ...(priorLabel ? used(row.rolling?.priorHours ?? 0) : []),
+        ...used(row.hoursUsed),
         row.availText ? escapeCsv(row.availText) : row.hoursAvail != null ? formatAmount(row.hoursAvail) : '',
         !row.availText && row.hoursAvail != null ? days(row.hoursAvail) : '',
+        ...(data.rolling ? used(row.rolling?.totalHours ?? 0) : []),
         `${row.usagePeriod.startDate} to ${row.usagePeriod.endDate}`,
       ].join(','));
     }

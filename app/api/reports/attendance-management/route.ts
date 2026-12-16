@@ -7,6 +7,7 @@ import { getBrandFeatures, getLeaveBalanceSummaryConfig } from '@/lib/brand-feat
 import { getBrandTimeCodes } from '@/lib/brand-time-codes';
 import { calculateAccrual, type AccrualResult, type AccrualRule } from '@/lib/accrual-calculations';
 import { getEmployeeAccrualRules } from '@/lib/employee-accrual-rules';
+import { getBenefitYearStart, getRollingWindowStart, splitHoursAtReset, splitRollingWindow } from '@/lib/rolling-period';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,8 +55,14 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const employeeId = searchParams.get('employeeId');
-    const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
+    // 12 Month Rolling view: the dates are the 12 months ending on the End Date,
+    // and any startDate sent is ignored
+    const isRolling = searchParams.get('view') === 'rolling12';
+    if (isRolling && endDate && !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+      return NextResponse.json({ error: 'End date must be YYYY-MM-DD' }, { status: 400 });
+    }
+    const startDate = isRolling && endDate ? getRollingWindowStart(endDate) : searchParams.get('startDate');
 
     if (!employeeId || employeeId === 'all') {
       return NextResponse.json({ error: 'A specific employee must be selected' }, { status: 400 });
@@ -193,6 +200,10 @@ export async function GET(request: NextRequest) {
 
     const round2 = (n: number) => Math.round(n * 100) / 100;
 
+    // Rolling view: the column dates split at the brand's vacation benefit year
+    const vacationCode = (brandFeatures.features.leaveManagement as any)?.leaveTypes?.vacation?.timeCode;
+    const brandResetDate = getBenefitYearStart(accrualRules[vacationCode], endDate);
+
     const summary = await Promise.all(activeTimeCodes.map(async tc => {
       const special = specialAvailability[tc.code];
       const totalHours: number | null = special
@@ -225,6 +236,19 @@ export async function GET(request: NextRequest) {
         occurrences = u?.occurrences ?? 0;
       }
 
+      // Rolling view: rows with an allowance split where their own balance resets, so
+      // Total - current period = Avail. Others split at the brand's benefit year.
+      let rolling: { priorHours: number; totalHours: number; resetDate: string } | undefined;
+      if (isRolling) {
+        const resetDate = totalHours !== null ? usagePeriod.startDate : brandResetDate;
+        const split = splitHoursAtReset(entries.filter(e => e.time_code === tc.code), resetDate);
+        if (totalHours === null) {
+          hoursUsed = split.current;
+          usagePeriod = { startDate: resetDate, endDate };
+        }
+        rolling = { priorHours: round2(split.prior), totalHours: round2(split.total), resetDate };
+      }
+
       return {
         timeCode: tc.code,
         description: tc.description,
@@ -237,6 +261,7 @@ export async function GET(request: NextRequest) {
         availText: special?.text ?? null,
         usageLimit: special?.usageLimit ?? null,
         usagePeriod,
+        ...(rolling && { rolling }),
       };
     }));
 
@@ -280,6 +305,9 @@ export async function GET(request: NextRequest) {
         endDate,
       },
       summary,
+      ...(isRolling && {
+        rolling: { resetDate: brandResetDate, periods: splitRollingWindow(startDate, endDate, brandResetDate) },
+      }),
       hoursPerDay,
       balanceThresholds: (() => {
         const c = getLeaveBalanceSummaryConfig(brandFeatures);
