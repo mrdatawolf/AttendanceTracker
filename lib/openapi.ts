@@ -507,6 +507,23 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/reports/team-attendance': {
+      get: {
+        tags: ['Reports'],
+        summary: 'Hours and entry counts per employee and time code for a date range',
+        parameters: [
+          { name: 'startDate', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
+          { name: 'endDate', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
+          { name: 'groupId', in: 'query', schema: { type: 'integer' } },
+          { name: 'inactive', in: 'query', schema: { type: 'string', enum: ['true', 'false'] }, description: 'Show inactive employees instead of active ones' },
+        ],
+        responses: {
+          '200': jsonResponse('Report data', { type: 'object', additionalProperties: true }),
+          '400': errorResponse('Start date and end date are required'),
+          '401': std401,
+        },
+      },
+    },
     '/api/reports/break-compliance': {
       get: {
         tags: ['Reports'],

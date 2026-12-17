@@ -317,7 +317,7 @@
       "section": "report-filters",
       "title": "Report Filters",
       "whatItIs": "Filter controls to narrow down the attendance data included in your report.",
-      "howToUse": "Select employee, time code, and date range, then click 'Generate Report'. On the Attendance Management Report, turn on '12 Month Rolling' to see the 12 months ending on the End Date.",
+      "howToUse": "Select employee, time code, and date range, then click 'Generate Report'. Turn on '12 Month Rolling' to see the 12 months ending on the End Date.",
       "howToUpdate": "Filters are not saved between sessions. Set them each time you generate a report.",
       "position": "bottom",
       "order": 1

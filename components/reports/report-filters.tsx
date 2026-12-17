@@ -51,6 +51,7 @@ interface ReportFiltersProps {
   loading: boolean;
   actionButtons?: React.ReactNode;
   hideTimeCode?: boolean;
+  hideEmployee?: boolean;
   requireEmployee?: boolean;
   rolling12?: boolean;
   onRolling12Change?: (value: boolean) => void;  // Shows the "12 Month Rolling" switch
@@ -78,6 +79,7 @@ export function ReportFilters({
   loading,
   actionButtons,
   hideTimeCode,
+  hideEmployee,
   requireEmployee,
   rolling12 = false,
   onRolling12Change,
@@ -169,22 +171,24 @@ export function ReportFilters({
           </div>
         )}
 
-        <div className="flex flex-col flex-1 min-w-[200px] gap-1.5">
-          <label className="text-sm font-medium">Employee</label>
-          <Select value={selectedEmployeeId} onValueChange={onEmployeeChange}>
-            <SelectTrigger className="h-9 text-sm">
-              <SelectValue placeholder={requireEmployee ? 'Pick an Employee' : undefined} />
-            </SelectTrigger>
-            <SelectContent>
-              {!requireEmployee && <SelectItem value="all">All Employees</SelectItem>}
-              {filteredEmployees.map(emp => (
-                <SelectItem key={emp.id} value={emp.id.toString()}>
-                  {emp.last_name}, {emp.first_name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {!hideEmployee && (
+          <div className="flex flex-col flex-1 min-w-[200px] gap-1.5">
+            <label className="text-sm font-medium">Employee</label>
+            <Select value={selectedEmployeeId} onValueChange={onEmployeeChange}>
+              <SelectTrigger className="h-9 text-sm">
+                <SelectValue placeholder={requireEmployee ? 'Pick an Employee' : undefined} />
+              </SelectTrigger>
+              <SelectContent>
+                {!requireEmployee && <SelectItem value="all">All Employees</SelectItem>}
+                {filteredEmployees.map(emp => (
+                  <SelectItem key={emp.id} value={emp.id.toString()}>
+                    {emp.last_name}, {emp.first_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         {!hideTimeCode && (
           <div className="flex flex-col flex-1 min-w-[200px] gap-1.5">

@@ -77,7 +77,13 @@ Choose a report from the **Report** dropdown at the top right. Every report can 
 
 ![Attendance Summary report](screenshots/report-attendance-summary.png)
 
-A filterable list of every entry. Filter by group, employee, time code, and date range. The **YTD**, **VYC** and **VYP** buttons are shortcuts for year-to-date and the current and previous vacation years.
+A filterable list of every entry. Filter by group, employee, time code, and date range. The **YTD**, **VYC** and **VYP** buttons are shortcuts for year-to-date and the current and previous vacation years. Turn on **12 Month Rolling** to see the 12 months ending on the End Date instead; if the End Date is in the future, it changes to today.
+
+### Team Attendance Summary
+
+*Only in brands whose report list includes it (currently NFL).*
+
+One row per employee, with the hours and days used for each time code in the date range. Click a column heading to sort by it, for example to see who has used the most sick time. Filter by group and dates, or turn on **12 Month Rolling**. Hover over an amount to see how many entries it came from.
 
 ### Leave Balance Summary
 

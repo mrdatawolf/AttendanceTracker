@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { config } from '@/lib/config';
@@ -16,10 +16,12 @@ import { AttendanceManagementReport, type AttendanceManagementData } from '@/com
 import { AttendanceManagementExport } from '@/components/reports/attendance-management-export';
 import { VacationTransparencyReport, type VacationTransparencyData } from '@/components/reports/vacation-transparency-report';
 import { VacationTransparencyExport } from '@/components/reports/vacation-transparency-export';
+import { TeamAttendanceReport, getTeamAttendanceCsvRows, type TeamAttendanceData } from '@/components/reports/team-attendance-report';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { formatDateStr } from '@/lib/date-helpers';
+import { getRollingWindowStart } from '@/lib/rolling-period';
 import { PageLoading } from '@/components/page-loading';
 import { getCachedData, setCachedData } from '@/lib/client-cache';
 
@@ -134,8 +136,13 @@ export default function ReportsPage() {
   // Attendance Management Report state
   const [attendanceManagementData, setAttendanceManagementData] = useState<AttendanceManagementData | null>(null);
 
-  // 12 Month Rolling view of the Attendance Management report (off by default)
+  // Team Attendance Summary state
+  const [teamAttendanceData, setTeamAttendanceData] = useState<TeamAttendanceData | null>(null);
+
+  // 12 Month Rolling switch (off by default, and again whenever the report changes)
   const [rolling12, setRolling12] = useState(false);
+  // The End Date to go back to when the switch replaced a future one with today
+  const endDateBeforeRolling = useRef<Date | undefined>(undefined);
 
   // Vacation Transparency Report state
   const [vacationTransparencyData, setVacationTransparencyData] = useState<VacationTransparencyData | null>(null);
@@ -196,12 +203,17 @@ export default function ReportsPage() {
       setEndDate(prevMonthEnd);
       setSelectedEmployeeId('');
       setRolling12(false);
+      endDateBeforeRolling.current = undefined;
       setAttendanceManagementData(null);
     } else {
       // Table-based reports default to "all employees"
+      const end = getEndDateForRolling(false);
       setSelectedEmployeeId('all');
+      setRolling12(false);
+      setEndDate(end);
       setAttendanceData([]);
-      handleGenerateAttendanceReport();
+      setTeamAttendanceData(null);
+      loadDateRangeReport({ employeeId: 'all', rolling: false, end });
     }
   }, [selectedReportId, isAuthenticated, initialLoading]);
 
@@ -366,7 +378,32 @@ export default function ReportsPage() {
   const handleRolling12Change = (value: boolean) => {
     setRolling12(value);
     // Refresh a report already on screen so it matches the switch
-    if (attendanceManagementData) loadAttendanceManagement(value);
+    if (isAttendanceManagement) {
+      if (attendanceManagementData) loadAttendanceManagement(value);
+      return;
+    }
+    const end = getEndDateForRolling(value);
+    setEndDate(end);
+    loadDateRangeReport({ rolling: value, end });
+  };
+
+  /**
+   * End Date to use when the rolling switch is turned on or off. These reports start
+   * out ending on December 31, which would make "the last 12 months" the calendar
+   * year, so a future End Date becomes today, and comes back when the switch goes off.
+   */
+  const getEndDateForRolling = (rolling: boolean): Date | undefined => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (rolling) {
+      if (endDate && endDate <= today) return endDate;
+      endDateBeforeRolling.current = endDate;
+      return today;
+    }
+    const previous = endDateBeforeRolling.current;
+    endDateBeforeRolling.current = undefined;
+    // Keep an End Date picked while the switch was on
+    return previous && endDate?.getTime() === today.getTime() ? previous : endDate;
   };
 
   const formatDateForApi = (date: Date | undefined): string => {
@@ -374,15 +411,25 @@ export default function ReportsPage() {
     return formatDateStr(date);
   };
 
-  const handleGenerateAttendanceReport = async () => {
+  /** Start of the dates a report covers: the Start Date, or 12 months back from the end when rolling. */
+  const getRangeStart = (rolling: boolean, end: Date | undefined): string =>
+    rolling && end ? getRollingWindowStart(formatDateStr(end)) : formatDateForApi(startDate);
+
+  // Attendance Summary, Break Compliance and Team Attendance Summary. Callers that
+  // change a filter and reload at once pass the new value, since state updates later.
+  const loadDateRangeReport = async ({
+    employeeId = selectedEmployeeId,
+    rolling = rolling12,
+    end = endDate,
+  }: { employeeId?: string; rolling?: boolean; end?: Date } = {}) => {
     setReportLoading(true);
     try {
       const params = new URLSearchParams({
-        employeeId: selectedEmployeeId,
+        employeeId,
         groupId: selectedGroupId,
         inactive: selectedInactive ? 'true' : 'false',
-        startDate: formatDateForApi(startDate),
-        endDate: formatDateForApi(endDate),
+        startDate: getRangeStart(rolling, end),
+        endDate: formatDateForApi(end),
       });
 
       // Only include timeCode for reports that use it
@@ -400,7 +447,9 @@ export default function ReportsPage() {
 
       const data = await res.json();
 
-      if (Array.isArray(data)) {
+      if (isTeamAttendance) {
+        setTeamAttendanceData(res.ok ? data : null);
+      } else if (Array.isArray(data)) {
         setAttendanceData(data);
       } else {
         setAttendanceData([]);
@@ -408,6 +457,7 @@ export default function ReportsPage() {
     } catch (error) {
       console.error('Failed to generate report:', error);
       setAttendanceData([]);
+      setTeamAttendanceData(null);
     } finally {
       setReportLoading(false);
     }
@@ -418,6 +468,7 @@ export default function ReportsPage() {
   const isVacationTransparency = selectedReportId === 'vacation-transparency';
   const isAttendanceManagement = selectedReportId === 'attendance-management';
   const isBreakCompliance = selectedReportId === 'break-compliance';
+  const isTeamAttendance = selectedReportId === 'team-attendance';
 
   // Use report definition values or fall back to defaults
   const columns = selectedReport?.columns || DEFAULT_COLUMNS;
@@ -607,7 +658,7 @@ export default function ReportsPage() {
             </div>
           </>
         ) : (
-          /* Attendance Summary Report (and other table-based reports) */
+          /* Attendance Summary, Team Attendance Summary and other date-range reports */
           <>
             <ReportFilters
               employees={employees}
@@ -627,14 +678,17 @@ export default function ReportsPage() {
               onStartDateChange={setStartDate}
               endDate={endDate}
               onEndDateChange={setEndDate}
-              onGenerate={handleGenerateAttendanceReport}
+              onGenerate={() => loadDateRangeReport()}
+              rolling12={rolling12}
+              onRolling12Change={handleRolling12Change}
               loading={reportLoading}
-              hideTimeCode={isBreakCompliance}
+              hideTimeCode={isBreakCompliance || isTeamAttendance}
+              hideEmployee={isTeamAttendance}
               actionButtons={
                 <>
-                  <PrintReportButton disabled={reportLoading || attendanceData.length === 0} />
+                  <PrintReportButton disabled={reportLoading || (isTeamAttendance ? !teamAttendanceData?.employees.length : attendanceData.length === 0)} />
                   <ReportExport
-                    data={attendanceData}
+                    data={isTeamAttendance ? getTeamAttendanceCsvRows(teamAttendanceData) : attendanceData}
                     filename={exportFilename}
                   />
                 </>
@@ -643,20 +697,24 @@ export default function ReportsPage() {
 
             {/* Print-only filter summary — the filter bar above is hidden when printing */}
             <div className="hidden print:block text-sm space-y-0.5">
-              <div><strong>Date Range:</strong> {startDate ? formatDateStr(startDate) : '—'} to {endDate ? formatDateStr(endDate) : '—'}</div>
+              <div><strong>Date Range:</strong> {getRangeStart(rolling12, endDate) || '—'} to {endDate ? formatDateStr(endDate) : '—'}</div>
               <div>
-                <strong>Employee:</strong> {printEmployeeLabel}
-                {(groups.length > 1 || isMaster) && <>&nbsp;&nbsp;<strong>Group:</strong> {printGroupLabel}</>}
-                {!isBreakCompliance && <>&nbsp;&nbsp;<strong>Time Code:</strong> {printTimeCodeLabel}</>}
+                {!isTeamAttendance && <><strong>Employee:</strong> {printEmployeeLabel}&nbsp;&nbsp;</>}
+                {(groups.length > 1 || isMaster) && <><strong>Group:</strong> {printGroupLabel}&nbsp;&nbsp;</>}
+                {!isBreakCompliance && !isTeamAttendance && <><strong>Time Code:</strong> {printTimeCodeLabel}</>}
               </div>
             </div>
 
             <div className="w-4/5 mx-auto space-y-2 [&_td]:py-1 [&_th]:py-1 [&_th]:h-auto print:w-full">
-              <ReportTable
-                columns={columns}
-                data={attendanceData}
-                loading={reportLoading}
-              />
+              {isTeamAttendance ? (
+                <TeamAttendanceReport data={teamAttendanceData} loading={reportLoading} />
+              ) : (
+                <ReportTable
+                  columns={columns}
+                  data={attendanceData}
+                  loading={reportLoading}
+                />
+              )}
             </div>
           </>
         )}

@@ -46,7 +46,7 @@ interface AttendanceManagementReportProps {
   loading: boolean;
 }
 
-function formatDate(dateStr: string): string {
+export function formatDate(dateStr: string): string {
   const [year, month, day] = dateStr.split('-');
   return `${parseInt(month)}/${parseInt(day)}/${year}`;
 }
@@ -57,7 +57,7 @@ export function formatAmount(n: number): string {
 }
 
 /** Hours with the same time in days alongside, lighter: "40 (5)". Days are hours / hoursPerDay. */
-function HoursDays({ hours, hoursPerDay, muted = true }: { hours: number; hoursPerDay: number; muted?: boolean }) {
+export function HoursDays({ hours, hoursPerDay, muted = true }: { hours: number; hoursPerDay: number; muted?: boolean }) {
   return (
     <>
       {formatAmount(hours)}
